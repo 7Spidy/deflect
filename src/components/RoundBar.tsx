@@ -34,15 +34,10 @@ export default function RoundBar({
   const round = roundOf(cursor) + 1;
   return (
     <div className="flex w-full flex-col items-center gap-1.5">
-      <div className="text-center font-display uppercase">
-        <p className="text-sm tracking-[0.2em] text-bone">
-          {practice ? "Practice · " : ""}Round {round} of {ROUNDS_PER_RUN}
-        </p>
-        <p className="text-xs tracking-[0.12em] text-ash">
-          <span className="sr-only"> · </span>
-          {boss.name}
-        </p>
-      </div>
+      <p className="text-center font-display text-base font-semibold tracking-[0.16em] whitespace-nowrap text-bone uppercase">
+        {practice ? "Practice · " : ""}Round {round} of {ROUNDS_PER_RUN}
+        <span className="sr-only"> against {boss.name}</span>
+      </p>
       <ol className="flex w-full max-w-[17rem] gap-1.5" aria-label="Rounds">
         {Array.from({ length: ROUNDS_PER_RUN }, (_, r) => (
           <li
@@ -57,7 +52,7 @@ export default function RoundBar({
                   key={i}
                   role="img"
                   aria-label={`Strike ${i + 1}${results[i] ? `: ${results[i].score}` : ""}`}
-                  className={`h-2.5 min-w-0 flex-1 border transition-colors ${pipClass(results[i], active === i)}`}
+                  className={`h-3 min-w-0 flex-1 border transition-colors ${pipClass(results[i], active === i)}`}
                 />
               );
             })}

@@ -3,7 +3,11 @@ import type { Boss } from "./bosses";
 import {
   ANGLE_RAISED_DEG,
   ANGLE_REST_DEG,
+  DISPLAY_LEAD_FRAMES,
+  DISPLAY_LEAD_MAX_MS,
+  EARLY_TICK_MS,
   GAP_MS,
+  IDLE_STRIKES,
   INTRO_MS,
   isPhaseShift,
   isRoundEnd,
@@ -62,7 +66,21 @@ export interface EngineOptions {
   /** The first attempt missed: one retry follows (the slip is spent). */
   onDeathblowSlip?: () => void;
   onDeathblow?: (result: DeathblowResult) => void;
+  /**
+   * The page came back, or nobody has answered for a while. The fight stays
+   * held until the UI calls `resume(reason)`, so it never restarts on a player
+   * who is still putting the phone back in their hand.
+   */
+  onHeld?: (reason: HoldReason) => void;
   onComplete: () => void;
+  /** Warm-up: play these strikes instead of the seeded run. No rounds, no stagger. */
+  spar?: SparOptions;
+}
+
+export interface SparOptions {
+  strikes: readonly Strike[];
+  /** The first few answer themselves, to show the moment. */
+  demos: number;
 }
 
 export interface DebugInfo {
@@ -80,7 +98,7 @@ export interface DebugInfo {
 }
 
 type Mode = "intro" | "gap" | "strike" | "deathblow" | "outro" | "done";
-export type HoldReason = "ui" | "hidden";
+export type HoldReason = "ui" | "hidden" | "idle" | "rotate";
 
 interface Seg {
   to: number;
@@ -152,6 +170,7 @@ export class Engine {
   private whooshed = false;
   private feintWhooshed = false;
   private stallDipped = false;
+  private glinted = false;
   private resumeWhooshed = false;
   private stalled = false;
   private raiseFrom = REST;
@@ -160,6 +179,11 @@ export class Engine {
   private anim: Anim | null = null;
   private history: Array<[number, number]> = [];
   private lastOffset: number | null = null;
+  /** Unanswered strikes in a row. */
+  private idle = 0;
+  private lastFrameAt = 0;
+  /** Smoothed frame interval, for the display lead. */
+  private frameMs = 1000 / 60;
 
   constructor(private o: EngineOptions) {
     const ctx = o.canvas.getContext("2d");
@@ -180,10 +204,10 @@ export class Engine {
   start(): void {
     const now = performance.now();
     this.startedAt = now;
-    this.nextAt = now + INTRO_MS;
+    this.nextAt = now + (this.o.spar ? GAP_MS : INTRO_MS);
     this.mode = "intro";
     // The first round's motif, near the end of the reveal.
-    if (this.index < STRIKES_PER_RUN) {
+    if (!this.o.spar && this.index < STRIKES_PER_RUN) {
       this.o.audio.motif(MOVES[this.day.moves[roundOf(this.index)]], this.o.boss.interlude.kind, INTRO_MS / 1000 - 1.25);
     }
     document.addEventListener("visibilitychange", this.onVisibility);
@@ -210,6 +234,11 @@ export class Engine {
     this.layout = computeLayout(w, h);
   }
 
+  /** Strikes in this run (or in the warm-up). */
+  private get total(): number {
+    return this.o.spar ? this.o.spar.strikes.length : STRIKES_PER_RUN;
+  }
+
   /** True while the player or the page has the fight held. */
   get paused(): boolean {
     return this.holds.size > 0;
@@ -218,11 +247,18 @@ export class Engine {
   /**
    * Hold the fight. An in-flight strike that has not been tapped is voided
    * (its attempt counter is bumped, so it returns with new timing). A strike
-   * that is already locked (tapped, waiting for impact) is not voided.
+   * that is already locked (tapped, waiting for impact) is not voided, and one
+   * whose blade has already landed counts as unanswered: holding the fight is
+   * not a way to take a miss back.
    */
   pause(reason: HoldReason = "ui"): void {
     const now = performance.now();
     this.holds.add(reason);
+    if (this.mode === "strike" && this.strike && !this.locked && now >= this.impactAt) {
+      this.locked = makeResult(null);
+      this.o.onResult(this.index, this.locked);
+      this.resolveFx(now);
+    }
     if (this.mode === "strike" && this.strike && !this.locked) {
       // Void: bump the attempt so the replay has a fresh, unseen timing.
       this.attempts[this.index] = (this.attempts[this.index] ?? 0) + 1;
@@ -248,8 +284,8 @@ export class Engine {
 
   /** Release a hold. The fight restarts once no hold is left. */
   resume(reason: HoldReason = "ui"): void {
-    this.holds.delete(reason);
-    if (this.holds.size > 0) return;
+    if (!this.holds.delete(reason) || this.holds.size > 0) return;
+    this.idle = 0;
     const now = performance.now();
     if (this.mode === "intro" || this.mode === "gap") {
       this.nextAt = now + GAP_MS;
@@ -303,6 +339,13 @@ export class Engine {
       return;
     }
     if (this.mode !== "strike" || !this.strike || this.locked) return;
+    if (this.o.spar && this.index < this.o.spar.demos) return;
+    // The blade is still going up: nothing to parry yet, so nothing is spent.
+    if (t - this.t0 < RAISE_MS) {
+      this.scene.whiffEarly(now);
+      return;
+    }
+    this.idle = 0;
     const offset = t - this.impactAt;
     // Past the window the strike is already a miss; the frame loop records it.
     if (offset > MISS_WINDOW_MS) return;
@@ -316,6 +359,10 @@ export class Engine {
     if (this.locked.score === 0 && offset < 0) {
       this.scene.whiffEarly(now);
       this.o.audio.whiff();
+    } else if (offset < -EARLY_TICK_MS) {
+      // Answer the thumb now; the clash itself waits for the steel.
+      this.o.audio.tick();
+      this.vibrate(6);
     }
 
     this.o.onResult(this.index, this.locked);
@@ -347,7 +394,7 @@ export class Engine {
   }
 
   private beginStrike(now: number): void {
-    const strikes = generateEncounter(this.o.seed, this.o.boss, this.attempts, this.day);
+    const strikes = this.o.spar?.strikes ?? generateEncounter(this.o.seed, this.o.boss, this.attempts, this.day);
     this.strike = strikes[this.index];
     this.t0 = now;
     // The answer is fixed here, before anything moves. A stall is already in it.
@@ -357,6 +404,7 @@ export class Engine {
     this.whooshed = false;
     this.feintWhooshed = false;
     this.stallDipped = false;
+    this.glinted = false;
     this.resumeWhooshed = false;
     this.stalled = false;
     this.raiseFrom = this.currentAngle(now);
@@ -397,6 +445,7 @@ export class Engine {
         this.scene.glancing(now, this.layout);
         this.scene.kick("glancing", now);
         audio.scrape();
+        this.vibrate(10);
         // Slides about 4 degrees past the line, then scrapes back.
         this.anim = {
           from,
@@ -407,6 +456,7 @@ export class Engine {
         this.scene.grazed(now, this.layout);
         this.scene.kick("grazed", now);
         audio.clack();
+        this.vibrate(10);
         // Clips about 8 degrees past the line.
         this.anim = {
           from,
@@ -415,6 +465,8 @@ export class Engine {
         };
       } else {
         const early = offset !== null && offset < 0;
+        // One long, dull buzz: nothing like the crisp ones a parry gives.
+        this.vibrate(70);
         if (early) {
           // The tap cut empty air (whiff played at tap time); now the blade lands unopposed.
           this.scene.unopposed(now, this.layout);
@@ -432,6 +484,18 @@ export class Engine {
           segs: [{ to: impact + rad(24), dur: 240, ease: easeOutCubic }],
         };
       }
+    }
+
+    if (offset === null) this.idle += 1;
+
+    if (this.o.spar) {
+      this.nextAt = Math.max(now + GAP_MS, this.t0 + MIN_CYCLE_MS);
+      this.strike = null;
+      this.stalled = false;
+      this.index += 1;
+      this.mode = this.index >= this.total ? "outro" : "gap";
+      if (this.paused) this.nextAt = Number.POSITIVE_INFINITY;
+      return;
     }
 
     // Stagger: fold this result into the meter (the same pure step a resume replays).
@@ -468,8 +532,13 @@ export class Engine {
       // A Deathblow owed after the final strike still gets its turn before the outro.
       this.mode = "gap";
     }
-    // Resolved while the fight is held (a tapped strike that was already locked):
-    // wait for the player to come back.
+    if (this.mode === "gap" && this.idle >= IDLE_STRIKES && !this.paused) {
+      // The phone was put down. Do not play the rest of the day out to nobody.
+      this.holds.add("idle");
+      this.o.onHeld?.("idle");
+    }
+    // Held (by the line above, or a tapped strike that was already locked when
+    // the player stepped away): wait for the player to come back.
     if (this.paused) this.nextAt = Number.POSITIVE_INFINITY;
   }
 
@@ -556,17 +625,31 @@ export class Engine {
 
   private onVisibility = (): void => {
     if (document.hidden) this.pause("hidden");
+    else if (this.o.onHeld) this.o.onHeld("hidden");
     else this.resume("hidden");
   };
+
+  /** How far ahead of the clock to draw, so the blade is seen where it is. */
+  private get displayLead(): number {
+    return Math.min(DISPLAY_LEAD_MAX_MS, this.frameMs * DISPLAY_LEAD_FRAMES);
+  }
 
   private frame = (frameTime: number): void => {
     if (this.destroyed) return;
     // rAF timestamps can trail performance.now(); never draw the past.
     const now = Math.max(frameTime, performance.now());
+    if (this.lastFrameAt > 0) {
+      const d = frameTime - this.lastFrameAt;
+      if (d > 2 && d < 50) this.frameMs += (d - this.frameMs) * 0.08;
+    }
+    this.lastFrameAt = frameTime;
+    const lead = this.displayLead;
+    // Sound also arrives late, by much more over Bluetooth. Cues start that much early.
+    const heard = typeof this.o.audio.latencyMs === "number" ? this.o.audio.latencyMs : 0;
 
     if ((this.mode === "intro" || this.mode === "gap") && now >= this.nextAt) {
       if (this.owed) this.beginDeathblow(now);
-      else if (this.index < STRIKES_PER_RUN) this.beginStrike(now);
+      else if (this.index < this.total) this.beginStrike(now);
       else {
         this.mode = "outro";
         this.nextAt = now + OUTRO_MS;
@@ -580,27 +663,37 @@ export class Engine {
       const s = this.strike;
       const holdT = now - this.t0 - RAISE_MS;
       const swingT = holdT - s.holdMs;
-      if (s.feint && !this.feintWhooshed && holdT >= s.feint.atMs && holdT < s.holdMs) {
+      if (s.feint && !this.feintWhooshed && holdT >= s.feint.atMs - heard && holdT < s.holdMs) {
         this.feintWhooshed = true;
         this.o.audio.whoosh(s.feint.durMs * 0.5, 0.45);
       }
-      if (!this.whooshed && holdT >= s.holdMs) {
+      if (!this.glinted && holdT >= s.holdMs - lead) {
+        // The edge catches the light only when a blow is real.
+        this.glinted = true;
+        this.scene.glint(now);
+      }
+      if (!this.whooshed && holdT >= s.holdMs - heard) {
         this.whooshed = true;
         // With a stall the first whoosh only covers the travel before the hang.
         this.o.audio.whoosh(s.stall ? s.stall.atMs : s.swingMs, s.stall ? 0.7 : 1);
       }
       if (s.stall) {
-        const pose = bladePose(s, now - this.t0);
+        const pose = bladePose(s, now + lead - this.t0);
+        if (this.stalled && !pose.stalled) this.scene.glint(now);
         this.stalled = pose.stalled;
         // Audio only: muffle the drone while the blade hangs.
         if (pose.stalled && !this.stallDipped) {
           this.stallDipped = true;
           this.o.audio.dip(s.stall.durMs);
         }
-        if (!this.resumeWhooshed && swingT >= s.stall.atMs + s.stall.durMs) {
+        if (!this.resumeWhooshed && swingT >= s.stall.atMs + s.stall.durMs - heard) {
           this.resumeWhooshed = true;
           this.o.audio.whoosh(s.swingMs - s.stall.atMs, 1.1);
         }
+      }
+      if (now >= this.impactAt && this.o.spar && this.index < this.o.spar.demos && !this.locked) {
+        this.locked = makeResult(0);
+        this.o.onResult(this.index, this.locked);
       }
       if (now >= this.impactAt && this.locked) {
         this.angle = this.layout.impactAngle;
@@ -621,7 +714,7 @@ export class Engine {
       } else if (this.dbAttempt === 1 && now >= this.dbMark + DEATHBLOW_LATE_MS) this.resolveDeathblow(now);
     }
 
-    this.angle = this.currentAngle(now);
+    this.angle = this.currentAngle(this.mode === "strike" ? now + lead : now);
 
     // Motion trail: where the blade was ~70ms ago, only while it is moving down.
     this.history.push([now, this.angle]);
@@ -638,7 +731,13 @@ export class Engine {
       menace: inStrike ? 1 : 0.3,
       stalled: this.stalled && inStrike,
       deathblow:
-        this.mode === "deathblow" ? { t0: this.dbT0, mark: this.dbMark, slipAt: this.dbSlipAt } : null,
+        this.mode === "deathblow"
+          ? {
+              t0: this.dbT0 - lead,
+              mark: this.dbMark - lead,
+              slipAt: this.dbSlipAt === null ? null : this.dbSlipAt - lead,
+            }
+          : null,
       pixelRatio: this.dpr,
     });
 

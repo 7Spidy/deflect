@@ -1,14 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { readRun } from "@/game/advice";
 import type { Boss } from "@/game/bosses";
 import { MISS_WINDOW_MS, PERFECT_WINDOW_MS } from "@/game/config";
-import { dailySeed, msUntilNextLocalDay, toDateString } from "@/game/daily";
+import { addDays, bossForDate, msUntilNextLocalDay, toDateString } from "@/game/daily";
 import { MOVES, planDay } from "@/game/moves";
 import {
-  bestWorst,
-  biasOf,
-  biasSentence,
   GRADE_TITLES,
   gradeFor,
   offsetPhrase,
@@ -18,12 +16,17 @@ import {
 } from "@/game/scoring";
 import { scoreColor } from "@/game/shareImage";
 import { staggerPeak, type DeathblowResult } from "@/game/stagger";
+import { liveStreak, type Stats } from "@/game/stats";
 import ShareActions from "./ShareActions";
 import { Footer, Logo } from "./ui";
 
 export interface ResultsProps {
   mode: "daily" | "practice";
   boss: Boss;
+  /** The seed this run was fought on. */
+  seed: string;
+  /** Lifetime records, or null when this run does not count towards them. */
+  stats: Stats | null;
   puzzle: number;
   /** The date this run belongs to (daily only). */
   date: string;
@@ -146,7 +149,7 @@ function Countdown({ date }: { date: string }) {
   }
   return (
     <p className="text-lg text-ash">
-      Next foe in{" "}
+      <span className="text-bone">{bossForDate(addDays(date, 1)).name}</span> comes in{" "}
       <span className="font-display text-xl text-bone tabular-nums">
         {formatCountdown(msUntilNextLocalDay(now))}
       </span>
@@ -155,12 +158,14 @@ function Countdown({ date }: { date: string }) {
 }
 
 export default function Results(props: ResultsProps) {
-  const { mode, boss, puzzle, results, date } = props;
+  const { mode, boss, seed, stats, puzzle, results, date } = props;
   const score = runScore(results);
   const grade = gradeFor(score);
-  const bias = biasOf(results);
-  const extremes = bestWorst(results);
-  const day = mode === "daily" ? planDay(dailySeed(date), boss) : null;
+  const reading = readRun(results, seed, boss);
+  const day = mode === "daily" ? planDay(seed, boss) : null;
+  const streak = mode === "daily" && stats ? liveStreak(stats, date) : 0;
+  const best = mode === "daily" && stats ? stats.bestScore : null;
+  const newBest = best !== null && stats !== null && stats.played > 1 && best === score && score > 0;
   const blow = props.deathblow;
   const blowMs = blow?.offset === null || blow?.offset === undefined ? null : Math.round(Math.abs(blow.offset));
 
@@ -198,20 +203,34 @@ export default function Results(props: ResultsProps) {
 
         <section aria-label="Timing" className="w-full">
           <Timeline results={results} />
-          <p className="mt-1 text-xl text-bone italic">{biasSentence(bias)}</p>
+          {reading && <p className="mt-2 text-xl leading-snug text-bone">{reading.advice}</p>}
         </section>
+
+        {streak > 0 && (
+          <section aria-label="Records" className="flex justify-center divide-x divide-gold/30 border-y border-gold/25 py-2 text-lg text-ash">
+            <p className="px-5">
+              Streak <span className="font-display text-xl text-gold-bright tabular-nums">{streak}</span>
+            </p>
+            {best !== null && (
+              <p className="px-5">
+                {newBest ? <span className="text-gold-bright">New best</span> : "Best"}{" "}
+                <span className="font-display text-xl text-bone tabular-nums">{best}</span>
+              </p>
+            )}
+          </section>
+        )}
 
         <section aria-label="Summary" className="flex flex-col gap-0.5 text-lg text-ash">
           <p className="text-bone tabular-nums">{tierLine(results)}</p>
-          {extremes && (
+          {reading && reading.best.avg > reading.worst.avg && (
             <>
               <p>
-                Best: strike {extremes.best.index + 1},{" "}
-                <span className="text-bone">{offsetPhrase(extremes.best.result)}</span>
+                Best round: {reading.best.round}, {reading.best.move},{" "}
+                <span className="text-bone tabular-nums">{reading.best.avg}</span>
               </p>
               <p>
-                Worst: strike {extremes.worst.index + 1},{" "}
-                <span className="text-bone">{offsetPhrase(extremes.worst.result)}</span>
+                Worst round: {reading.worst.round}, {reading.worst.move},{" "}
+                <span className="text-bone tabular-nums">{reading.worst.avg}</span>
               </p>
             </>
           )}

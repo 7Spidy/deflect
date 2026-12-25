@@ -36,7 +36,7 @@ export default function StaggerBar({
       aria-valuemax={100}
       aria-valuenow={pct}
     >
-      <div className="relative h-1.5 w-full overflow-hidden bg-ash/20">
+      <div className="relative h-2 w-full overflow-hidden bg-ash/25">
         <div
           className={`absolute inset-y-0 left-1/2 -translate-x-1/2 transition-[width] duration-300 ease-out ${fill} ${
             near ? "animate-pulse shadow-[0_0_10px_rgba(243,220,154,0.8)]" : ""
@@ -44,7 +44,7 @@ export default function StaggerBar({
           style={{ width: `${pct}%` }}
         />
       </div>
-      <p className="font-display text-xs tracking-[0.2em] text-ash uppercase">{label}</p>
+      <p className="font-display text-base leading-none tracking-[0.16em] text-ash uppercase">{label}</p>
     </div>
   );
 }

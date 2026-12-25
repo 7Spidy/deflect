@@ -59,8 +59,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={`${cinzel.variable} ${garamond.variable} antialiased`}>
+    <html lang="en" className={`${cinzel.variable} ${garamond.variable}`}>
+      <body className="antialiased">
         {children}
       </body>
     </html>

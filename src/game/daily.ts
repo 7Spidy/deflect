@@ -46,6 +46,25 @@ export function dailySeed(date: string): string {
   return `deflect:${date}`;
 }
 
+/** The calendar date `n` days after `date`. */
+export function addDays(date: string, n: number): string {
+  return new Date((dayNumber(date) + n) * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Until this hour a fight left unfinished last night can still be finished. */
+export const LATE_NIGHT_HOURS = 3;
+
+/**
+ * The date to play right now: today, except in the small hours when last
+ * night's fight was begun and not finished. Midnight should not eat a run.
+ */
+export function playDate(now: Date, begunAndUnfinished: (date: string) => boolean): string {
+  const today = toDateString(now);
+  if (now.getHours() >= LATE_NIGHT_HOURS) return today;
+  const last = addDays(today, -1);
+  return begunAndUnfinished(last) ? last : today;
+}
+
 export function msUntilNextLocalDay(now: Date): number {
   const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   return Math.max(0, next.getTime() - now.getTime());

@@ -1,0 +1,42 @@
+import { seededRng } from "./prng";
+
+/**
+ * Timing rules that arrived after launch. A date that people may already have
+ * played must never change under them, so new rules switch on by date.
+ *
+ * Fair reads (from FAIR_READS_FROM, and in practice):
+ *  - No swing is shorter than READ_SWING_MS. A blade that crosses the screen in
+ *    170 ms is over before anyone can react to it, so hitting it was a guess.
+ *  - After a stall lets go, at least STALL_TAIL_MS of travel is left.
+ *  - The hang is one length for the whole night (give or take HANG_JITTER_MS),
+ *    so the first one teaches the rest. It still changes from day to day.
+ */
+export const FAIR_READS_FROM = "2027-01-01";
+export const READ_SWING_MS = 260;
+/** A floored range keeps at least this much spread, so the arm still varies. */
+export const READ_SPREAD_MS = 40;
+export const STALL_TAIL_MS = 150;
+export const HANG_RANGE_MS = [290, 390] as const;
+export const HANG_JITTER_MS = 12;
+
+const DATED = /^deflect:(\d{4}-\d{2}-\d{2})$/;
+
+/** True when this seed plays by the fair-read rules. */
+export function hasFairReads(seed: string): boolean {
+  const m = DATED.exec(seed);
+  if (m) return m[1] >= FAIR_READS_FROM;
+  return seed.startsWith("practice:");
+}
+
+/** Tonight's hang, or null under the original rules (a fresh length per stall). */
+export function hangFor(seed: string, bossId: string): number | null {
+  if (!hasFairReads(seed)) return null;
+  const roll = seededRng(`${seed}|${bossId}|hang`)();
+  return Math.round(HANG_RANGE_MS[0] + (HANG_RANGE_MS[1] - HANG_RANGE_MS[0]) * roll);
+}
+
+/** A swing range lifted to the readable floor. */
+export function readableSwing(lo: number, hi: number): [number, number] {
+  const a = Math.max(lo, READ_SWING_MS);
+  return [a, Math.max(hi, a + READ_SPREAD_MS)];
+}

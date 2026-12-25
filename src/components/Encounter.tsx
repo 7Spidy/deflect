@@ -5,13 +5,14 @@ import type { GameAudio } from "@/game/audio";
 import type { Boss } from "@/game/bosses";
 import { isPhaseShift, ROUNDS_PER_RUN, STRIKES_PER_ROUND } from "@/game/config";
 import { deathblowBeat } from "@/game/copy";
-import { Engine } from "@/game/engine";
+import { Engine, type HoldReason } from "@/game/engine";
 import { MOVES, planDay } from "@/game/moves";
 import { runScore, type StrikeResult } from "@/game/scoring";
 import { staggerTrack, type DeathblowResult, type StaggerState } from "@/game/stagger";
 import LeaveDialog from "./LeaveDialog";
 import RoundBar from "./RoundBar";
 import StaggerBar from "./StaggerBar";
+import { bindTaps } from "./tapSurface";
 import { MuteToggle } from "./ui";
 
 export interface EncounterProps {
@@ -46,8 +47,8 @@ interface Banner {
   id: number;
   round: number;
   avg: number;
-  /** Name of the next round's move: the guardian's telegraph. */
-  next: string | null;
+  /** The next round's move and its rhythm: the guardian's telegraph. */
+  next: { name: string; hint: string } | null;
   leaving: boolean;
 }
 
@@ -110,6 +111,9 @@ export default function Encounter(props: EncounterProps) {
   const [staggered, setStaggered] = useState(false);
   const day = useMemo(() => planDay(props.seed, props.boss), [props.seed, props.boss]);
   const [dialogOpen, setDialogOpen] = useState(false);
+  /** Why the fight is waiting for a tap, if it is. */
+  const [held, setHeld] = useState<HoldReason | null>(null);
+  const [sideways, setSideways] = useState(false);
 
   // Hold the fight and ask. A tapped strike that is already in flight is not voided.
   const openLeave = useCallback(() => {
@@ -123,6 +127,15 @@ export default function Encounter(props: EncounterProps) {
     dialogOpenRef.current = false;
     setDialogOpen(false);
     engineRef.current?.resume();
+  }, []);
+
+  const comeBack = useCallback(() => {
+    propsRef.current.audio.unlock();
+    setHeld(null);
+    const engine = engineRef.current;
+    engine?.resume("hidden");
+    engine?.resume("idle");
+    engine?.resume("rotate");
   }, []);
 
   useEffect(() => {
@@ -181,7 +194,7 @@ export default function Encounter(props: EncounterProps) {
         const mine = collected.slice(from, from + STRIKES_PER_ROUND);
         const id = ++bannerId;
         const nextRound = round + 1;
-        const next = nextRound < ROUNDS_PER_RUN ? MOVES[plan.moves[nextRound]].name : null;
+        const next = nextRound < ROUNDS_PER_RUN ? MOVES[plan.moves[nextRound]] : null;
         const shift = isPhaseShift(nextRound);
         setBanner({ id, round: round + 1, avg: runScore(mine), next, leaving: false });
         later(() => setBanner((b) => (b && b.id === id ? { ...b, leaving: true } : b)), shift ? 1700 : 2100);
@@ -196,6 +209,10 @@ export default function Encounter(props: EncounterProps) {
         setFeedback(null);
         setVoided(true);
         propsRef.current.onVoid(index, attempts);
+      },
+      onHeld: (reason) => {
+        setVoided(false);
+        setHeld(reason);
       },
       onStagger: (st) => setStagger(st),
       onDeathblowStart: () => {
@@ -233,44 +250,45 @@ export default function Encounter(props: EncounterProps) {
     engine.start();
     p.audio.startDrone();
 
-    const isControl = (t: EventTarget | null) =>
-      t instanceof Element && t.closest("[data-notap]") !== null;
-
-    // pointerdown, never click: its timeStamp is when the finger landed.
-    const onPointerDown = (e: PointerEvent) => {
-      if (isControl(e.target)) return;
-      e.preventDefault();
-      if (dialogOpenRef.current) return;
-      if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
-      propsRef.current.audio.unlock();
-      engine.tap(e.timeStamp);
-    };
+    const unbind = bindTaps(
+      surface,
+      (t) => {
+        propsRef.current.audio.unlock();
+        engine.tap(t);
+      },
+      // With a dialog open Space belongs to the focused button, not the blade.
+      () => dialogOpenRef.current,
+    );
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        // The dialog handles its own Escape; otherwise Escape asks to leave.
-        if (dialogOpenRef.current) return;
-        e.preventDefault();
-        openLeave();
-        return;
-      }
-      if (e.code !== "Space" && e.key !== " ") return;
-      // With the dialog open Space belongs to the focused button, not the blade.
-      if (dialogOpenRef.current) return;
+      // The dialog handles its own Escape; otherwise Escape asks to leave.
+      if (e.key !== "Escape" || dialogOpenRef.current) return;
       e.preventDefault();
-      if (e.repeat) return;
-      propsRef.current.audio.unlock();
-      engine.tap(e.timeStamp);
+      openLeave();
     };
-    // Belt and braces against double-tap zoom, scroll, selection, callouts.
-    const block = (e: Event) => {
-      if (!isControl(e.target)) e.preventDefault();
-    };
-    const blocked = ["touchstart", "touchmove", "touchend", "dblclick", "contextmenu", "selectstart", "gesturestart"];
-
-    surface.addEventListener("pointerdown", onPointerDown, { passive: false });
-    blocked.forEach((type) => surface.addEventListener(type, block, { passive: false }));
     window.addEventListener("keydown", onKeyDown);
-    const observer = new ResizeObserver(() => engine.resize());
+
+    // A swipe from the edge is "back" on a phone, and a thumb does it by accident.
+    // Ask before leaving, the same as the cross in the corner.
+    window.history.pushState({ fight: true }, "");
+    const onPopState = () => {
+      window.history.pushState({ fight: true }, "");
+      openLeave();
+    };
+    window.addEventListener("popstate", onPopState);
+
+    // Held sideways there is no room to swing: wait for the phone to come upright.
+    let lying = false;
+    const onSize = () => {
+      engine.resize();
+      const { width, height } = surface.getBoundingClientRect();
+      const now = width > height && height < 480;
+      if (now === lying) return;
+      lying = now;
+      setSideways(now);
+      if (now) engine.pause("rotate");
+      else setHeld("rotate");
+    };
+    const observer = new ResizeObserver(onSize);
     observer.observe(canvas);
 
     let debugRaf = 0;
@@ -311,6 +329,7 @@ export default function Encounter(props: EncounterProps) {
     void requestLock();
     const onVisible = () => {
       if (document.visibilityState === "visible") void requestLock();
+      else propsRef.current.audio.suspend();
     };
     document.addEventListener("visibilitychange", onVisible);
 
@@ -322,8 +341,9 @@ export default function Encounter(props: EncounterProps) {
       cancelAnimationFrame(debugRaf);
       observer.disconnect();
       window.removeEventListener("keydown", onKeyDown);
-      surface.removeEventListener("pointerdown", onPointerDown);
-      blocked.forEach((type) => surface.removeEventListener(type, block));
+      window.removeEventListener("popstate", onPopState);
+      window.history.back();
+      unbind();
       engine.destroy();
       engineRef.current = null;
       p.audio.stopDrone();
@@ -337,7 +357,7 @@ export default function Encounter(props: EncounterProps) {
       <div className="relative h-dvh w-[min(100vw,50dvh)] overflow-hidden">
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />
 
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-14 pt-[max(env(safe-area-inset-top),0.9rem)]">
+        <div className="hud-scrim pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-14 pt-[max(env(safe-area-inset-top),0.9rem)] pb-10">
           <RoundBar boss={boss} practice={mode === "practice"} results={results} active={active} />
           <StaggerBar state={stagger} deathblow={deathblow} />
           {intro && (
@@ -378,9 +398,12 @@ export default function Encounter(props: EncounterProps) {
             </p>
             <p className="fade-in text-xl text-bone tabular-nums">avg {banner.avg}</p>
             {banner.next && (
-              <p className="fade-in mt-3 text-lg text-ash italic">
-                Next <span className="not-italic text-bone">·</span> {banner.next}
-              </p>
+              <div className="fade-in mt-3 px-6">
+                <p className="text-xl text-bone">
+                  <span className="text-ash">Next:</span> {banner.next.name}
+                </p>
+                <p className="text-lg leading-snug text-ash italic">{banner.next.hint}</p>
+              </div>
             )}
           </div>
         )}
@@ -445,6 +468,23 @@ export default function Encounter(props: EncounterProps) {
             ref={debugRef}
             className="pointer-events-none absolute top-24 left-2 bg-black/70 p-2 font-mono text-base leading-tight text-moss"
           />
+        )}
+
+        {(held || sideways) && (
+          <button
+            type="button"
+            data-notap
+            autoFocus
+            onClick={sideways ? undefined : comeBack}
+            className="fade-in absolute inset-0 z-20 flex w-full cursor-pointer flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center"
+          >
+            <span className="font-display text-2xl font-bold tracking-[0.14em] text-gold-bright uppercase">
+              {sideways ? "Turn it upright" : held === "idle" ? "Still there?" : "The fight waits"}
+            </span>
+            <span className="text-xl text-bone">
+              {sideways ? "The blade needs the height." : "Tap when you are ready."}
+            </span>
+          </button>
         )}
 
         {dialogOpen && (
