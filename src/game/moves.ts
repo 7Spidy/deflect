@@ -1,3 +1,4 @@
+import { dealt, nightOf } from "./almanac";
 import type { Boss, Range } from "./bosses";
 import {
   HAS_PHASE_TWO,
@@ -290,8 +291,16 @@ export interface RoundRanges {
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
+/** A deck of omens: plain nights twice, everything else once. Eight cards, so they drift across the weekdays. */
+const OMEN_DECK: readonly OmenId[] = ["clear", "clear", "bloodMoon", "longNight", "thinVeil", "steadyHand", "ashfall", "bloodMoon"];
+
 /** Today's omen. Depends on the date seed only, so every guardian shares it. */
 export function omenFor(seed: string): Omen {
+  const night = nightOf(seed);
+  if (night !== null) {
+    const id = dealt("omen", night, OMEN_DECK);
+    return OMENS.find((o) => o.id === id) ?? OMENS[0];
+  }
   const total = OMENS.reduce((s, o) => s + o.weight, 0);
   let roll = seededRng(`${seed}|omen`)() * total;
   for (const o of OMENS) {
@@ -323,7 +332,10 @@ export function planDay(seed: string, boss: Boss): DayPlan {
   // Measured Cuts is the warm-up, too plain to be anyone's favourite.
   const all = [...new Set([...pools.one, ...pools.two])];
   const pool = all.filter((m) => m !== "measured");
-  const signature = pick(pool.length ? pool : all, rng());
+  const rolled = pick(pool.length ? pool : all, rng());
+  // Each guardian comes once a week, and shows every favourite before repeating one.
+  const night = nightOf(seed);
+  const signature = night === null ? rolled : dealt(boss.id, Math.floor(night / 7), pool);
 
   const open = Array.from({ length: ROUNDS_PER_RUN }, (_, r) => r).filter((r) => r >= WARMUP_ROUNDS);
   const forced = new Set<number>();
