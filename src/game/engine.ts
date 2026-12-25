@@ -625,7 +625,8 @@ export class Engine {
 
   private onVisibility = (): void => {
     if (document.hidden) this.pause("hidden");
-    else if (this.o.onHeld) this.o.onHeld("hidden");
+    // With the last blow already struck there is nothing to wait for.
+    else if (this.o.onHeld && this.mode !== "outro") this.o.onHeld("hidden");
     else this.resume("hidden");
   };
 

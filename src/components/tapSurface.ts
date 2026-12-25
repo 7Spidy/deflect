@@ -6,7 +6,7 @@
 export function bindTaps(
   surface: HTMLElement,
   onTap: (timeStamp: number) => void,
-  /** While this returns true, taps and Space belong to a dialog. */
+  /** While this returns true, taps and Space belong to a dialog or an overlay. */
   blocked: () => boolean = () => false,
 ): () => void {
   const isControl = (t: EventTarget | null) => t instanceof Element && t.closest("[data-notap]") !== null;
@@ -22,7 +22,8 @@ export function bindTaps(
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.code !== "Space" && e.key !== " ") return;
-    if (blocked() || isControl(e.target)) return;
+    // Space is the blade even when the sound button was the last thing pressed.
+    if (blocked()) return;
     e.preventDefault();
     if (!e.repeat) onTap(e.timeStamp);
   };

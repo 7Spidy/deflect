@@ -60,6 +60,32 @@ interface PhaseCard {
   leaving: boolean;
 }
 
+/**
+ * One history entry for the whole fight, so the phone's back gesture asks
+ * instead of leaving. Counted, because React may mount a fight twice in a row.
+ */
+let fights = 0;
+const inFight = () => (window.history.state as { fight?: boolean } | null)?.fight === true;
+function guardBack(onBack: () => void): () => void {
+  const arm = () => {
+    if (!inFight()) window.history.pushState({ fight: true }, "");
+  };
+  const onPopState = () => {
+    arm();
+    onBack();
+  };
+  fights += 1;
+  arm();
+  window.addEventListener("popstate", onPopState);
+  return () => {
+    fights -= 1;
+    window.removeEventListener("popstate", onPopState);
+    window.setTimeout(() => {
+      if (fights === 0 && inFight()) window.history.back();
+    }, 0);
+  };
+}
+
 /** Consecutive True deflects ending at the last entry. */
 function trailingTrue(results: readonly StrikeResult[]): number {
   let n = 0;
@@ -94,6 +120,7 @@ export default function Encounter(props: EncounterProps) {
   const debugRef = useRef<HTMLPreElement>(null);
   const engineRef = useRef<Engine | null>(null);
   const dialogOpenRef = useRef(false);
+  const heldRef = useRef(false);
   const propsRef = useRef(props);
   useLayoutEffect(() => {
     propsRef.current = props;
@@ -131,6 +158,7 @@ export default function Encounter(props: EncounterProps) {
 
   const comeBack = useCallback(() => {
     propsRef.current.audio.unlock();
+    heldRef.current = false;
     setHeld(null);
     const engine = engineRef.current;
     engine?.resume("hidden");
@@ -212,6 +240,7 @@ export default function Encounter(props: EncounterProps) {
       },
       onHeld: (reason) => {
         setVoided(false);
+        heldRef.current = true;
         setHeld(reason);
       },
       onStagger: (st) => setStagger(st),
@@ -256,8 +285,8 @@ export default function Encounter(props: EncounterProps) {
         propsRef.current.audio.unlock();
         engine.tap(t);
       },
-      // With a dialog open Space belongs to the focused button, not the blade.
-      () => dialogOpenRef.current,
+      // With a dialog or the "tap when ready" cover up, Space belongs to its button.
+      () => dialogOpenRef.current || heldRef.current,
     );
     const onKeyDown = (e: KeyboardEvent) => {
       // The dialog handles its own Escape; otherwise Escape asks to leave.
@@ -269,12 +298,7 @@ export default function Encounter(props: EncounterProps) {
 
     // A swipe from the edge is "back" on a phone, and a thumb does it by accident.
     // Ask before leaving, the same as the cross in the corner.
-    window.history.pushState({ fight: true }, "");
-    const onPopState = () => {
-      window.history.pushState({ fight: true }, "");
-      openLeave();
-    };
-    window.addEventListener("popstate", onPopState);
+    const releaseBack = guardBack(openLeave);
 
     // Held sideways there is no room to swing: wait for the phone to come upright.
     let lying = false;
@@ -284,6 +308,7 @@ export default function Encounter(props: EncounterProps) {
       const now = width > height && height < 480;
       if (now === lying) return;
       lying = now;
+      heldRef.current = true;
       setSideways(now);
       if (now) engine.pause("rotate");
       else setHeld("rotate");
@@ -341,8 +366,7 @@ export default function Encounter(props: EncounterProps) {
       cancelAnimationFrame(debugRaf);
       observer.disconnect();
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("popstate", onPopState);
-      window.history.back();
+      releaseBack();
       unbind();
       engine.destroy();
       engineRef.current = null;
