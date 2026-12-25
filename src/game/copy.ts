@@ -33,7 +33,7 @@ export const rulesInBrief = (shape: RunShape): string[] => [
   `${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()}, ${numberWord(shape.perRound)} ${plural(shape.perRound, "strike", "strikes")} each. One tap per strike.`,
   "Some blows lie. The edge flashes only when one is real.",
   shape.finale
-    ? `End the fight with its stagger past the mark. Then strike on the ${deathblowBeat()}.`
+    ? `Parries fill its stagger bar. End past the mark and you strike last, like that.`
     : `Parry well and it staggers. Then strike on the ${deathblowBeat()}.`,
 ];
 

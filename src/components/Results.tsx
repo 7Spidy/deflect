@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { readRun } from "@/game/advice";
 import type { Boss } from "@/game/bosses";
-import { MISS_WINDOW_MS, PERFECT_WINDOW_MS } from "@/game/config";
+import { MISS_WINDOW_MS } from "@/game/config";
 import { addDays, bossForDate, msUntilNextLocalDay, toDateString } from "@/game/daily";
 import { moveFor, planDay } from "@/game/moves";
 import {
@@ -12,6 +12,7 @@ import {
   offsetPhrase,
   runScore,
   tierLine,
+  TRUE_WINDOW_MS,
   type StrikeResult,
 } from "@/game/scoring";
 import { scoreColor } from "@/game/shareImage";
@@ -33,8 +34,13 @@ export interface ResultsProps {
   date: string;
   results: StrikeResult[];
   deathblow: DeathblowResult | null;
+  /** Which timing each strike was finally fought on. */
+  attempts: number[];
   hasDailyResult: boolean;
+  /** Fight this guardian again. */
   onPractice: () => void;
+  /** Fight some other one. */
+  onPracticeOther: () => void;
   onShowDaily: () => void;
   onStats: () => void;
 }
@@ -70,9 +76,9 @@ function Timeline({ results }: { results: StrikeResult[] }) {
         .join(" ")}`}
     >
       <rect
-        x={mid - PERFECT_WINDOW_MS * scale}
+        x={mid - TRUE_WINDOW_MS * scale}
         y={10}
-        width={PERFECT_WINDOW_MS * 2 * scale}
+        width={TRUE_WINDOW_MS * 2 * scale}
         height={axisY - 10}
         fill="rgba(212,175,55,0.2)"
       />
@@ -163,7 +169,7 @@ export default function Results(props: ResultsProps) {
   const score = runScore(results);
   const grade = gradeFor(score);
   const shape = shapeFor(seed);
-  const reading = readRun(results, seed, boss);
+  const reading = readRun(results, seed, boss, props.attempts);
   const day = mode === "daily" ? planDay(seed, boss) : null;
   const streak = mode === "daily" && stats ? liveStreak(stats, date) : 0;
   const best = mode === "daily" && stats ? stats.bestScore : null;
@@ -232,6 +238,8 @@ export default function Results(props: ResultsProps) {
           />
         )}
 
+        {mode === "daily" && <Countdown date={date} />}
+
         <section aria-label="Timing" className="w-full">
           <Timeline results={results} />
         </section>
@@ -256,6 +264,11 @@ export default function Results(props: ResultsProps) {
           <button type="button" className={mode === "practice" ? "btn btn-primary" : "btn"} onClick={props.onPractice}>
             {mode === "practice" ? "Practice again" : "Practice"}
           </button>
+          {mode === "practice" && (
+            <button type="button" className="btn" onClick={props.onPracticeOther}>
+              Another foe
+            </button>
+          )}
           {mode === "practice" && props.hasDailyResult && (
             <button type="button" className="btn" onClick={props.onShowDaily}>
               Today&apos;s result
@@ -288,11 +301,7 @@ export default function Results(props: ResultsProps) {
           </ol>
         </details>
 
-        {mode === "daily" ? (
-          <Countdown date={date} />
-        ) : (
-          <p className="text-lg text-ash">Practice never touches your records or streak.</p>
-        )}
+        {mode === "practice" && <p className="text-lg text-ash">Practice never touches your records or streak.</p>}
       </div>
       <Footer />
     </main>

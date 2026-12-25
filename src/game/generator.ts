@@ -46,8 +46,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
  * Which strikes of the run carry a feint or a stall. Decided per round, so
  * deception is spread across the whole run (a run-wide cap would be spent in
  * the first few strikes). Depends on (seed, boss) only, never on attempts.
- * Accepted minor leak: a voided strike keeps its deception kind but gets new
- * timing. At most one deceptive strike per round (MAX_DECEPTIVE_PER_ROUND),
+ * A strike taken back may come again without its lie (see generateEncounter). At most one deceptive strike per round (MAX_DECEPTIVE_PER_ROUND),
  * none in warm-up rounds. Odds come from roundRanges (omen and phase), and a
  * move with a tell puts its deception in the same slot every time, so a Lull
  * always hangs on its last blow.
@@ -161,7 +160,10 @@ export function generateEncounter(
   const plan = planDeception(seed, boss, day);
   const strikes: Strike[] = [];
   for (let i = 0; i < shapeFor(seed).total; i++) {
-    strikes.push(generateStrike(seed, boss, i, attempts[i] ?? 0, plan[i], day));
+    const attempt = attempts[i] ?? 0;
+    // Having watched it lie once must not tell you that it will lie again.
+    const honest = day.fair && attempt > 0 && plan[i] !== null && seededRng(`${seed}|${boss.id}|again|${i}|${attempt}`)() < 0.5;
+    strikes.push(generateStrike(seed, boss, i, attempt, honest ? null : plan[i], day));
   }
   return strikes;
 }

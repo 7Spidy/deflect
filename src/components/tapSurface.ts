@@ -21,7 +21,9 @@ export function bindTaps(
     onTap(e.timeStamp);
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.code !== "Space" && e.key !== " ") return;
+    // Enter works too, but only on the blade itself: elsewhere it presses a button.
+    const onBlade = e.key === "Enter" && e.target instanceof Element && e.target.closest("[data-parry]") !== null;
+    if (e.code !== "Space" && e.key !== " " && !onBlade) return;
     // Space is the blade even when the sound button was the last thing pressed.
     if (blocked()) return;
     e.preventDefault();

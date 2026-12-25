@@ -6,10 +6,12 @@ import {
   DISPLAY_LEAD_FRAMES,
   DISPLAY_LEAD_MAX_MS,
   EARLY_TICK_MS,
+  FREE_VOIDS,
   GAP_MS,
   IDLE_STRIKES,
   INTRO_MS,
   isPhaseShift,
+  LATE_ANSWER_MS,
   MISS_WINDOW_MS,
   OUTRO_MS,
   RAISE_MS,
@@ -57,14 +59,18 @@ export interface EngineOptions {
   deathblow: DeathblowResult | null;
   /** The Deathblow's one slip was already spent before this engine started. */
   slipSpent?: boolean;
+  /** Blows the player already took back by pausing in this fight. */
+  stepsBack?: number;
   reducedMotion: boolean;
   audio: GameAudio;
   onStrikeStart: (index: number) => void;
   onResult: (index: number, result: StrikeResult) => void;
+  /** The strike just called unanswered was answered after all, far too late. Still worth nothing. */
+  onLate?: (index: number, result: StrikeResult) => void;
   /** The last strike of a round resolved. */
   onRoundEnd?: (round: number) => void;
   /** A strike was voided (tab hidden, or the player paused). `attempts` is the updated counter list. */
-  onVoid: (index: number, attempts: number[]) => void;
+  onVoid: (index: number, attempts: number[], stepsBack: number) => void;
   /** The meter moved. `broke` is true on the result that filled it. */
   onStagger?: (state: StaggerState) => void;
   /** The guardian staggered and the Deathblow beats began. */
@@ -90,6 +96,8 @@ export interface SparOptions {
   next: (index: number) => Strike | null;
   /** The first few answer themselves, to show the moment. */
   demos: number;
+  /** Close the lesson with one Deathblow. */
+  deathblow?: boolean;
 }
 
 export interface DebugInfo {
@@ -161,9 +169,12 @@ export class Engine {
   private nextAt = 0;
   private index: number;
   private attempts: number[];
+  private stepsBack: number;
   private holds = new Set<HoldReason>();
   private trueStreak: number;
   private stagger: StaggerState;
+  /** The warm-up's Deathblow has begun. */
+  private sparBlow = false;
   /** The meter broke and the Deathblow is owed. */
   private owed: boolean;
   private dbT0 = 0;
@@ -198,6 +209,8 @@ export class Engine {
   private lastOffset: number | null = null;
   /** Unanswered strikes in a row. */
   private idle = 0;
+  /** The last strike, if it went unanswered: a tap may still be on its way. */
+  private unanswered: { index: number; impactAt: number } | null = null;
   private lastFrameAt = 0;
   /** Smoothed frame interval, for the display lead. */
   private frameMs = 1000 / 60;
@@ -214,6 +227,7 @@ export class Engine {
     // Resuming a saved run: the arena already carries the marks of the rounds behind it.
     this.scene.restore(roundOf(o.startIndex, this.shape));
     this.attempts = [...o.attempts];
+    this.stepsBack = o.stepsBack ?? 0;
     this.trueStreak = o.priorTrueStreak ?? 0;
     this.stagger = o.stagger;
     this.owed = o.stagger.brokeAt !== null && !o.deathblow;
@@ -272,7 +286,11 @@ export class Engine {
     // Beats and motifs are scheduled ahead; none may sound after the fight stops.
     this.o.audio.hush();
     this.o.onPause?.();
-    if (this.mode === "strike" && this.strike && !this.locked && now >= this.impactAt) {
+    // Pausing takes a blow back for free a few times a fight. After that, stepping
+    // out from under a raised blade is leaving it unanswered. A call or a locked
+    // phone is never the player's doing, and never costs a thing.
+    const spent = reason === "ui" && !this.o.spar && this.stepsBack >= FREE_VOIDS;
+    if (this.mode === "strike" && this.strike && !this.locked && (now >= this.impactAt || spent)) {
       this.locked = makeResult(null);
       this.o.onResult(this.index, this.locked);
       this.resolveFx(now);
@@ -280,6 +298,7 @@ export class Engine {
     if (this.mode === "strike" && this.strike && !this.locked) {
       // Void: bump the attempt so the replay has a fresh, unseen timing.
       this.attempts[this.index] = (this.attempts[this.index] ?? 0) + 1;
+      if (reason === "ui") this.stepsBack += 1;
       this.strike = null;
       this.anim = {
         from: this.angle,
@@ -289,7 +308,7 @@ export class Engine {
       this.mode = "gap";
       this.stalled = false;
       this.scene.kick("release", now);
-      this.o.onVoid(this.index, [...this.attempts]);
+      this.o.onVoid(this.index, [...this.attempts], this.stepsBack);
     }
     if (this.mode === "deathblow" && this.dbTapped === null && this.lastMarkGone(now)) {
       this.resolveDeathblow(now);
@@ -362,6 +381,19 @@ export class Engine {
       if (t >= this.dbMark) this.resolveDeathblow(now);
       return;
     }
+    if (this.mode === "gap" && this.unanswered) {
+      const { index, impactAt } = this.unanswered;
+      this.unanswered = null;
+      if (t - impactAt <= LATE_ANSWER_MS) {
+        // Too late to count, but it was an answer: say how late, not "no tap".
+        this.idle = 0;
+        this.lastOffset = t - impactAt;
+        this.scene.whiffEarly(now);
+        this.o.onLate?.(index, makeResult(t - impactAt));
+        return;
+      }
+    }
+    if (this.mode === "gap") this.scene.whiffEarly(now);
     if (this.mode !== "strike" || !this.strike || this.locked) return;
     if (this.o.spar && this.index < this.o.spar.demos) return;
     // The blade is still going up: nothing to parry yet, so nothing is spent.
@@ -424,6 +456,12 @@ export class Engine {
   private beginStrike(now: number): void {
     if (this.o.spar) {
       this.strike = this.o.spar.next(this.index);
+      if (!this.strike && this.o.spar.deathblow && !this.sparBlow) {
+        // The lesson ends the way a fight does.
+        this.sparBlow = true;
+        this.beginDeathblow(now);
+        return;
+      }
       if (!this.strike) {
         this.mode = "outro";
         this.nextAt = now;
@@ -466,7 +504,7 @@ export class Engine {
       this.trueStreak += 1;
       this.scene.perfect(now, this.layout, this.trueStreak);
       this.scene.kick("true", now);
-      audio.clang(score);
+      audio.trueStrike(this.trueStreak);
       this.vibrate([18, 30, 36]);
       this.anim = { from, start: now, segs: [rest(easeOutBackC(1.9), 420)] };
     } else {
@@ -523,6 +561,7 @@ export class Engine {
     }
 
     if (offset === null) this.idle += 1;
+    this.unanswered = offset === null ? { index: this.index, impactAt: this.impactAt } : null;
 
     if (this.o.spar) {
       this.nextAt = now + GAP_MS;

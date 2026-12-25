@@ -4,7 +4,7 @@ import type { Strike } from "./generator";
 /**
  * The warm-up a first-time player gets instead of a page of rules: the first
  * blow answers itself so they see the moment, then slow ones until two land, then
- * one that lies first.
+ * one that lies first, then a Deathblow, which is how every fight should end.
  * Nothing here is saved or scored.
  */
 const slow = (index: number, holdMs: number, swingMs: number): Strike => ({
@@ -35,6 +35,9 @@ export const SPAR_GOAL = 2;
 /** Tries at the blow that lies before the lesson moves on. */
 export const SPAR_LIE_TRIES = 3;
 
+/** The lie is learned by a parry that at least glances. Tapping at the flash does not. */
+export const SPAR_LIE_GOOD = 40;
+
 export type Lesson = "watch" | "parry" | "lie";
 
 export interface Course {
@@ -64,14 +67,14 @@ export function sparStep(c: Course, score: number): Course {
     if (held >= SPAR_GOAL || seen >= SHAPE.length - 1) return { lesson: "lie", held, seen: 0, over: false };
     return { ...c, held, seen };
   }
-  // Any parry that scores means the lie was waited out.
-  return { ...c, seen, over: score > 0 || seen >= SPAR_LIE_TRIES };
+  return { ...c, seen, over: score >= SPAR_LIE_GOOD || seen >= SPAR_LIE_TRIES };
 }
 
 /** What to say after a warm-up blow. */
 export function sparNote(offset: number | null, score: number, lesson: Lesson = "parry"): string {
   if (lesson === "lie" && offset !== null && offset < -400) return "That one was a lie. Wait for the flash.";
-  if (lesson === "lie" && score > 0) return "You waited it out.";
+  if (lesson === "lie" && score >= SPAR_LIE_GOOD) return "You waited it out.";
+  if (lesson === "lie" && offset !== null && offset < 0) return "The flash means it is coming. Tap when it lands.";
   if (offset === null) return "No tap. Touch anywhere as the blade lands.";
   if (score >= 95) return "Dead on.";
   if (score >= SPAR_GOOD) return "That holds.";

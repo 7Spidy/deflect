@@ -32,6 +32,7 @@ import {
   saveDaily,
   saveMuted,
   saveStats,
+  settleOwed,
   type DailyRecord,
 } from "@/game/storage";
 import Encounter from "./Encounter";
@@ -60,6 +61,12 @@ function TodayCard({ boss, date }: { boss: Boss; date: string }) {
   );
 }
 
+/** Any guardian but this one. */
+function another(boss: Boss): Boss {
+  const rest = BOSSES.filter((b) => b.id !== boss.id);
+  return rest[Math.floor(Math.random() * rest.length)];
+}
+
 type Screen = "loading" | "title" | "spar" | "encounter" | "results";
 
 interface Boot {
@@ -80,6 +87,7 @@ interface Run {
   initialResults: StrikeResult[];
   initialDeathblow: DeathblowResult | null;
   attempts: number[];
+  stepsBack: number;
   slipSpent: boolean;
 }
 
@@ -89,6 +97,7 @@ interface Finished {
   seed: string;
   results: StrikeResult[];
   deathblow: DeathblowResult | null;
+  attempts: number[];
 }
 
 export default function Game() {
@@ -116,7 +125,12 @@ export default function Game() {
     const date = override ? (requested as string) : playDate(new Date(), isUnfinished);
     const boss = bossForDate(date);
     const record = loadDaily(date);
-    if (!override) pruneDaily(date);
+    if (!override) {
+      // A fight that only lacked its Deathblow when the page went away still counts.
+      const owed = settleOwed(date);
+      if (owed.length) saveStats(owed.reduce((s, r) => applyRun(s, r.date, r.results), loadStats()));
+      pruneDaily(date);
+    }
     dailyRef.current = record;
     setBoot({ date, debug, override, boss, puzzle: puzzleNumber(date) });
     setDaily(record);
@@ -129,6 +143,7 @@ export default function Game() {
         seed: dailySeed(date),
         results: record.results,
         deathblow: record.deathblow ?? null,
+        attempts: record.attempts,
       });
       setScreen("results");
     } else {
@@ -175,6 +190,7 @@ export default function Game() {
       seed: dailySeed(boot.date),
       results: rec.results,
       deathblow: rec.deathblow ?? null,
+      attempts: rec.attempts,
     });
     setScreen("results");
   };
@@ -198,6 +214,7 @@ export default function Game() {
       initialResults: rec.results,
       initialDeathblow: rec.deathblow ?? null,
       attempts: rec.attempts,
+      stepsBack: rec.stepsBack ?? 0,
       slipSpent: rec.slipSpent === true,
     });
     setScreen("encounter");
@@ -226,8 +243,7 @@ export default function Game() {
     else launchDaily();
   };
 
-  /** Practice against `boss`, or anyone. */
-  const startPractice = (boss?: Boss) => {
+  const startPractice = (boss: Boss) => {
     if (!boot) return;
     audio().unlock();
     // Dated, so practice is fought by the same rules as today's fight.
@@ -235,11 +251,12 @@ export default function Game() {
     setRun({
       id: Date.now(),
       mode: "practice",
-      boss: boss ?? BOSSES[Math.floor(Math.random() * BOSSES.length)],
+      boss,
       seed,
       initialResults: [],
       initialDeathblow: null,
       attempts: new Array<number>(shapeFor(seed).total).fill(0),
+      stepsBack: 0,
       slipSpent: false,
     });
     setScreen("encounter");
@@ -274,21 +291,22 @@ export default function Game() {
 
   const recordIfDone = () => {
     const rec = dailyRef.current;
-    if (rec?.done && boot && !boot.override) {
+    // The debug overlay shows every impact coming, so such a run is not a record.
+    if (rec?.done && boot && !boot.debug) {
       const next = applyRun(loadStats(), boot.date, rec.results, rec.deathblow?.landed === true);
       saveStats(next);
       setStats(next);
     }
   };
 
-  const onVoid = (_index: number, attempts: number[]) => {
+  const onVoid = (_index: number, attempts: number[], stepsBack: number) => {
     if (run?.mode !== "daily") return;
-    updateDaily((rec) => ({ ...rec, attempts, inProgress: null }));
+    updateDaily((rec) => ({ ...rec, attempts, stepsBack, inProgress: null }));
   };
 
-  const onComplete = (results: StrikeResult[], deathblow: DeathblowResult | null) => {
+  const onComplete = (results: StrikeResult[], deathblow: DeathblowResult | null, attempts: number[]) => {
     if (!run) return;
-    setFinished({ mode: run.mode, boss: run.boss, seed: run.seed, results, deathblow });
+    setFinished({ mode: run.mode, boss: run.boss, seed: run.seed, results, deathblow, attempts });
     setRun(null);
     setScreen("results");
   };
@@ -398,6 +416,8 @@ export default function Game() {
           boss={boot.boss}
           seed={dailySeed(boot.date)}
           audio={audio()}
+          muted={muted}
+          onToggleMute={toggleMute}
           doneLabel={sparOnly ? "Done" : "Stand ready"}
           onDone={endSpar}
           onLeave={() => setScreen("title")}
@@ -413,6 +433,7 @@ export default function Game() {
           initialResults={run.initialResults}
           initialDeathblow={run.initialDeathblow}
           attempts={run.attempts}
+          stepsBack={run.stepsBack}
           slipSpent={run.slipSpent}
           debug={boot.debug}
           audio={audio()}
@@ -438,8 +459,10 @@ export default function Game() {
           date={boot.date}
           results={finished.results}
           deathblow={finished.deathblow}
+          attempts={finished.attempts}
           hasDailyResult={daily?.done ?? false}
-          onPractice={() => startPractice()}
+          onPractice={() => startPractice(finished.boss)}
+          onPracticeOther={() => startPractice(another(finished.boss))}
           onShowDaily={() => {
             if (daily?.done) showDaily(daily);
           }}

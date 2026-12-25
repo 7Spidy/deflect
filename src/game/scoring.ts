@@ -10,6 +10,9 @@ export interface StrikeResult {
 export type Grade = "S" | "A" | "B" | "C" | "D" | "F";
 export const GRADES: readonly Grade[] = ["S", "A", "B", "C", "D", "F"];
 
+/** How far out a tap can be and still read as True (95 points). */
+export const TRUE_WINDOW_MS = PERFECT_WINDOW_MS + 0.05 * (MISS_WINDOW_MS - PERFECT_WINDOW_MS);
+
 /** 100 inside the perfect window, linear down to 0 at the miss window. */
 export function scoreOffset(offset: number | null): number {
   if (offset === null || !Number.isFinite(offset)) return 0;

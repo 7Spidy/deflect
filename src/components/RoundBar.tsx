@@ -27,14 +27,18 @@ export default function RoundBar({
   practice,
   results,
   active,
+  opening,
 }: {
   shape: RunShape;
   boss: Boss;
   practice: boolean;
   results: StrikeResult[];
   active: number | null;
+  /** No strike has begun yet, so the bar shows the round about to open. */
+  opening: boolean;
 }) {
-  const cursor = active ?? Math.min(results.length, shape.total - 1);
+  // Between rounds the one just fought stays open, so its last blow is seen.
+  const cursor = active ?? Math.min(shape.total - 1, Math.max(0, results.length - (opening ? 0 : 1)));
   const now = roundOf(cursor, shape);
   return (
     <div className="flex w-full flex-col items-center gap-1.5 [@media(max-height:700px)]:gap-0.5">

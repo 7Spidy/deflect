@@ -1,5 +1,5 @@
 import type { Boss } from "./bosses";
-import { RAISE_MS } from "./config";
+import { MISS_WINDOW_MS, PERFECT_WINDOW_MS, RAISE_MS } from "./config";
 import { generateEncounter, impactOffsetMs, type Strike } from "./generator";
 import { MOVES, moveFor, planDay } from "./moves";
 import { runScore, type StrikeResult } from "./scoring";
@@ -41,12 +41,18 @@ function median(values: readonly number[]): number {
 
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
-export function readRun(results: readonly StrikeResult[], seed: string, boss: Boss): Reading | null {
+export function readRun(
+  results: readonly StrikeResult[],
+  seed: string,
+  boss: Boss,
+  /** Which timing each strike was finally fought on (see generateEncounter). */
+  attempts: readonly number[] = [],
+): Reading | null {
   if (results.length === 0) return null;
   const shape = shapeFor(seed);
   const { perRound } = shape;
   const day = planDay(seed, boss);
-  const strikes = generateEncounter(seed, boss, [], day);
+  const strikes = generateEncounter(seed, boss, attempts, day);
   const lost = (list: readonly StrikeResult[]) => list.reduce((s, r) => s + 100 - r.score, 0);
 
   const lied: StrikeResult[] = [];
@@ -82,7 +88,9 @@ export function readRun(results: readonly StrikeResult[], seed: string, boss: Bo
   const taps = results.filter((r) => r.offset !== null);
   const sameSide = taps.filter((r) => Math.sign(r.offset ?? 0) === Math.sign(lean)).length;
   const leans = ms >= 15 && sameSide >= taps.length * 0.7;
-  const leanCost = leans ? Math.min(lost(rest), rest.length * ms * 0.35) : 0;
+  // The first few ms are free, so a small lean on a good run is not a fault.
+  const perMs = 100 / (MISS_WINDOW_MS - PERFECT_WINDOW_MS);
+  const leanCost = leans ? Math.min(lost(rest), rest.length * Math.max(0, ms - PERFECT_WINDOW_MS) * perMs) : 0;
   const options: Array<[cost: number, line: string]> = [
     [lost(silent), `${silent.length} ${silent.length === 1 ? "blow" : "blows"} went unanswered. Tap even when unsure: a near miss still scores.`],
     [lost(lied), `False starts drew you ${times(lied.length)}. The edge flashes only when the blow is real.`],

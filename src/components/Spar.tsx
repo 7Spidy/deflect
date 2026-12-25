@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { GameAudio } from "@/game/audio";
 import type { Boss } from "@/game/bosses";
-import { rulesInBrief } from "@/game/copy";
+import { deathblowBeat, rulesInBrief } from "@/game/copy";
 import { Engine } from "@/game/engine";
-import { newCourse, SPAR_DEMOS, SPAR_GOAL, SPAR_GOOD, sparNote, sparStep, sparStrike, type Lesson } from "@/game/spar";
+import { newCourse, SPAR_DEMOS, SPAR_GOAL, SPAR_GOOD, SPAR_LIE_GOOD, sparNote, sparStep, sparStrike, type Lesson } from "@/game/spar";
 import { shapeFor } from "@/game/shape";
 import { emptyStagger } from "@/game/stagger";
 import { guardBack } from "./guardBack";
 import { bindTaps } from "./tapSurface";
+import { MuteToggle } from "./ui";
 
 /**
  * The first lesson, on the real blade: one blow shown, then slow ones until two
@@ -19,6 +20,8 @@ export default function Spar({
   boss,
   seed,
   audio,
+  muted,
+  onToggleMute,
   doneLabel,
   onDone,
   onLeave,
@@ -26,6 +29,8 @@ export default function Spar({
   boss: Boss;
   seed: string;
   audio: GameAudio;
+  muted: boolean;
+  onToggleMute: () => void;
   doneLabel: string;
   onDone: () => void;
   /** The phone's back gesture: to the title, not off the site. */
@@ -37,6 +42,9 @@ export default function Spar({
   const [note, setNote] = useState<{ id: number; text: string; ms: string; good: boolean } | null>(null);
   const [good, setGood] = useState(0);
   const [learned, setLearned] = useState(false);
+  /** The closing Deathblow: its count is on, or how it went. */
+  const [blow, setBlow] = useState<"count" | "over" | null>(null);
+  const [sideways, setSideways] = useState(false);
   const leaveRef = useRef(onLeave);
   useEffect(() => {
     leaveRef.current = onLeave;
@@ -48,7 +56,6 @@ export default function Spar({
     if (!surface || !canvas) return;
     let course = newCourse();
     let ended = false;
-    let timer = 0;
     const finish = () => {
       if (ended) return;
       ended = true;
@@ -65,7 +72,7 @@ export default function Spar({
       deathblow: null,
       reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       audio,
-      spar: { next: (i) => sparStrike(course, i), demos: SPAR_DEMOS },
+      spar: { next: (i) => sparStrike(course, i), demos: SPAR_DEMOS, deathblow: true },
       onStrikeStart: () => {
         setLesson(course.lesson);
         setNote(null);
@@ -79,9 +86,25 @@ export default function Spar({
           return;
         }
         const ms = r.offset === null ? "" : `${Math.round(Math.abs(r.offset))} ms ${r.offset < 0 ? "early" : "late"}`;
-        const well = was === "lie" ? r.score > 0 : r.score >= SPAR_GOOD;
+        const well = was === "lie" ? r.score >= SPAR_LIE_GOOD : r.score >= SPAR_GOOD;
         setNote({ id: i, text: sparNote(r.offset, r.score, was), ms, good: well });
-        if (course.over) timer = window.setTimeout(finish, 1500);
+      },
+      onLate: (i, r) => {
+        setNote({ id: i + 0.5, text: "Too late. Go as it lands, not after.", ms: `${Math.round(r.offset ?? 0)} ms late`, good: false });
+      },
+      onDeathblowStart: () => {
+        setNote(null);
+        setBlow("count");
+      },
+      onDeathblowSlip: () => setNote({ id: -1, text: "Once more. One more beat.", ms: "", good: false }),
+      onDeathblow: (r) => {
+        setBlow("over");
+        setNote({
+          id: -2,
+          text: r.landed ? "That is how a fight ends." : "It recovers. In a fight, that beat is yours to take.",
+          ms: "",
+          good: r.landed,
+        });
       },
       onVoid: () => undefined,
       onComplete: finish,
@@ -93,13 +116,23 @@ export default function Spar({
         audio.unlock();
         engine.tap(t);
       },
-      () => ended,
+      () => ended || lying,
     );
-    const observer = new ResizeObserver(() => engine.resize());
+    // Held sideways there is no room to swing, the same as in a fight.
+    let lying = false;
+    const observer = new ResizeObserver(() => {
+      engine.resize();
+      const { width, height } = surface.getBoundingClientRect();
+      const now = width > height && height < 480;
+      if (now === lying) return;
+      lying = now;
+      setSideways(now);
+      if (now) engine.pause("rotate");
+      else engine.resume("rotate");
+    });
     observer.observe(canvas);
     const releaseBack = guardBack(() => leaveRef.current());
     return () => {
-      window.clearTimeout(timer);
       releaseBack();
       unbind();
       observer.disconnect();
@@ -110,13 +143,16 @@ export default function Spar({
   return (
     <div ref={surfaceRef} className="game-surface fixed inset-0 z-10 flex justify-center bg-ink">
       <div className="relative h-dvh w-[min(100vw,50dvh)] overflow-hidden">
-        <div className="stage-edges absolute inset-0">
+        <div className="stage-edges absolute inset-0" data-parry role="button" tabIndex={0} aria-label="Parry: tap, or press Space, as the blade lands">
           <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
         </div>
         <div className="hud-scrim absolute inset-x-0 top-0 px-4 pt-[max(env(safe-area-inset-top),0.5rem)] pb-12">
           <div className="flex min-h-12 items-center justify-between">
-            <p className="font-display text-base tracking-[0.16em] text-ash uppercase">Warm-up</p>
-            {!learned && lesson === "parry" && (
+            <div className="-ml-2 flex items-center" data-notap>
+              <MuteToggle muted={muted} onToggle={onToggleMute} compact />
+              <p className="font-display text-base tracking-[0.16em] text-ash uppercase">Warm-up</p>
+            </div>
+            {!learned && !blow && lesson === "parry" && (
               <p className="flex justify-center gap-3" role="img" aria-label={`${good} of ${SPAR_GOAL} parries`}>
                 {Array.from({ length: SPAR_GOAL }, (_, i) => (
                   <span
@@ -134,13 +170,18 @@ export default function Spar({
           </div>
           {!learned && (
             <p className="mt-1 text-center text-2xl leading-snug text-balance text-bone" aria-live="polite">
-              {lesson === "watch" && "Watch the blade fall."}
-              {lesson === "parry" && (
+              {blow && (
+                <>
+                  Parry well and it <span className="text-blood">staggers</span>. Strike on the {deathblowBeat()}.
+                </>
+              )}
+              {!blow && lesson === "watch" && "Watch the blade fall."}
+              {!blow && lesson === "parry" && (
                 <>
                   Tap the instant it meets the <span className="text-gold-bright">gold line</span>.
                 </>
               )}
-              {lesson === "lie" && (
+              {!blow && lesson === "lie" && (
                 <>
                   This one lies first. Wait until the edge <span className="text-gold-bright">flashes</span>.
                 </>
@@ -149,14 +190,24 @@ export default function Spar({
           )}
         </div>
 
+        <p className="sr-only" role="status" aria-live="polite">
+          {!learned && note ? `${note.ms} ${note.text}` : ""}
+        </p>
         {!learned && note && (
           <div
             key={note.id}
             className={`feedback-pop pointer-events-none absolute inset-x-0 top-[82%] px-5 text-center ${note.good ? "text-gold-bright" : "text-ember"}`}
-            aria-live="polite"
+            aria-hidden="true"
           >
             {note.ms && <p className="font-display text-2xl leading-tight font-bold tracking-[0.08em] tabular-nums">{note.ms}</p>}
             <p className="text-xl leading-snug text-bone">{note.text}</p>
+          </div>
+        )}
+
+        {sideways && (
+          <div className="fade-in absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center">
+            <p className="font-display text-2xl font-bold tracking-[0.14em] text-gold-bright uppercase">Turn it upright</p>
+            <p className="text-xl text-bone">The blade needs the height.</p>
           </div>
         )}
 

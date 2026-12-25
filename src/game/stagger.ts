@@ -23,13 +23,15 @@ export const STAGGER_ROUND_RECOVERY = 8;
 
 /** Where the meter must stand after the last strike of a fight with a finale. */
 export const STAGGER_MARK = 60;
-export const FINALE_GAIN = { true: 10, clean: 8, glancing: 3, grazed: -3, miss: -12 } as const;
+export const FINALE_GAIN = { true: 12, clean: 8, glancing: 3, grazed: -3, miss: -12 } as const;
+/** The last round weighs half as much again, so a perfect one staggers it from nothing. */
+export const LAST_ROUND_GAIN = { true: 18, clean: 12, glancing: 5, grazed: -4, miss: -18 } as const;
 /**
- * In a fight with a finale the breath takes a third of whatever the meter holds,
+ * In a fight with a finale the breath takes half of whatever the meter holds,
  * so it follows the last few rounds: nothing banked early wins the fight, and a
- * bad start can still be fought back. A perfect last round is worth 40.
+ * bad start can still be fought back.
  */
-export const FINALE_RECOVERY = 1 / 3;
+export const FINALE_RECOVERY = 1 / 2;
 
 /**
  * Deathblow rhythm. DEATHBLOW_BEATS heartbeat pulses, DEATHBLOW_BEAT_MS apart;
@@ -63,8 +65,10 @@ export interface DeathblowResult {
   slipped?: boolean;
 }
 
-export function staggerGain(score: number, shape: RunShape): number {
-  const gain = shape.finale ? FINALE_GAIN : STAGGER_GAIN;
+/** What strike `index` does to the meter. */
+export function staggerGain(score: number, shape: RunShape, index = 0): number {
+  const last = index >= shape.total - shape.perRound;
+  const gain = !shape.finale ? STAGGER_GAIN : last ? LAST_ROUND_GAIN : FINALE_GAIN;
   if (score >= 95) return gain.true;
   if (score >= 75) return gain.clean;
   if (score >= 40) return gain.glancing;
@@ -83,7 +87,7 @@ export const emptyStagger = (): StaggerState => ({ value: 0, brokeAt: null });
 /** Fold strike `index` (with `score`) into the meter. Once broken it stays full. */
 export function staggerStep(s: StaggerState, index: number, score: number, shape: RunShape): StaggerState {
   if (s.brokeAt !== null) return s;
-  let value = Math.max(0, Math.min(STAGGER_MAX, s.value + staggerGain(score, shape)));
+  let value = Math.max(0, Math.min(STAGGER_MAX, s.value + staggerGain(score, shape, index)));
   if (shape.finale) {
     if (index >= shape.total - 1) {
       return value >= STAGGER_MARK ? { value: STAGGER_MAX, brokeAt: index } : { value, brokeAt: null };
@@ -113,7 +117,7 @@ export function staggerPeak(results: readonly StrikeResult[], shape: RunShape): 
     const before = s.value;
     s = staggerStep(s, i, r.score, shape);
     // The peak is before the round's recovery is taken off.
-    peak = Math.max(peak, s.value, Math.min(STAGGER_MAX, before + Math.max(0, staggerGain(r.score, shape))));
+    peak = Math.max(peak, s.value, Math.min(STAGGER_MAX, before + Math.max(0, staggerGain(r.score, shape, i))));
   });
   return peak;
 }

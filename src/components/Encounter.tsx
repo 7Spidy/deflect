@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { GameAudio } from "@/game/audio";
 import type { Boss } from "@/game/bosses";
-import { isPhaseShift, ROUNDS_PER_RUN } from "@/game/config";
+import { FREE_VOIDS, isPhaseShift, ROUNDS_PER_RUN } from "@/game/config";
 import { deathblowBeat } from "@/game/copy";
 import { Engine, type HoldReason } from "@/game/engine";
 import { moveFor, planDay } from "@/game/moves";
 import { runScore, type StrikeResult } from "@/game/scoring";
-import { shapeFor } from "@/game/shape";
-import { STAGGER_MARK, staggerTrack, type DeathblowResult, type StaggerState } from "@/game/stagger";
+import { roundOf, shapeFor } from "@/game/shape";
+import { staggerTrack, type DeathblowResult, type StaggerState } from "@/game/stagger";
 import LeaveDialog from "./LeaveDialog";
 import RoundBar from "./RoundBar";
 import StaggerBar from "./StaggerBar";
@@ -25,6 +25,8 @@ export interface EncounterProps {
   /** The Deathblow, if this run already played it. */
   initialDeathblow: DeathblowResult | null;
   attempts: number[];
+  /** Blows already taken back by pausing (daily only). */
+  stepsBack: number;
   /** The Deathblow's slip was spent before the player left (daily only). */
   slipSpent: boolean;
   debug: boolean;
@@ -33,10 +35,10 @@ export interface EncounterProps {
   onToggleMute: () => void;
   onStrikeStart: (index: number) => void;
   onResult: (index: number, result: StrikeResult) => void;
-  onVoid: (index: number, attempts: number[]) => void;
+  onVoid: (index: number, attempts: number[], stepsBack: number) => void;
   onDeathblow: (result: DeathblowResult) => void;
   onSlip: () => void;
-  onComplete: (results: StrikeResult[], deathblow: DeathblowResult | null) => void;
+  onComplete: (results: StrikeResult[], deathblow: DeathblowResult | null, attempts: number[]) => void;
   /** The player left the fight. Daily progress is already saved by onResult/onVoid. */
   onCancel: () => void;
 }
@@ -50,8 +52,8 @@ interface Feedback {
 
 interface Banner {
   id: number;
-  round: number;
-  avg: number;
+  /** The round just fought, or null when this only repeats what comes next. */
+  done: { round: number; avg: number } | null;
   /** The next round's move and its rhythm: the guardian's telegraph. */
   next: { name: string; hint: string } | null;
   /** What the last round is for, or how it ended. */
@@ -62,9 +64,7 @@ interface Banner {
 /** The one thing the end of the fight turns on, said when it matters. */
 function stakesFor(finale: boolean, roundsLeft: number, meter: StaggerState): string | null {
   if (!finale || roundsLeft > 1) return null;
-  if (roundsLeft === 1) {
-    return meter.value >= STAGGER_MARK ? "It is faltering. Hold it there and strike last." : "Push it past the mark and you strike last.";
-  }
+  if (roundsLeft === 1) return "The last round weighs most. Push it past the mark and you strike last.";
   return meter.brokeAt === null ? "It keeps its feet." : null;
 }
 
@@ -122,7 +122,12 @@ export default function Encounter(props: EncounterProps) {
   const [active, setActive] = useState<number | null>(null);
   const [intro, setIntro] = useState(true);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [voided, setVoided] = useState(false);
+  /** A strike was taken back; the text says so. */
+  const [voided, setVoided] = useState<string | null>(null);
+  /** What pausing just did to the blow in flight, for the leave dialog. */
+  const [paid, setPaid] = useState<"void" | "last" | "counted" | null>(null);
+  const paidRef = useRef<"void" | "last" | "counted" | null>(null);
+  const remindRef = useRef<() => void>(() => undefined);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [phaseCard, setPhaseCard] = useState<PhaseCard | null>(null);
   const [stagger, setStagger] = useState<StaggerState>(() => staggerTrack(props.initialResults, shapeFor(props.seed)));
@@ -132,6 +137,8 @@ export default function Encounter(props: EncounterProps) {
   const [fallen, setFallen] = useState(false);
   const shape = shapeFor(props.seed);
   const day = useMemo(() => planDay(props.seed, props.boss), [props.seed, props.boss]);
+  /** Coming back mid-fight: the move of the round being taken up again. */
+  const resumed = moveFor(day.moves[Math.min(ROUNDS_PER_RUN - 1, roundOf(props.initialResults.length, shape))], shape.perRound);
   const [dialogOpen, setDialogOpen] = useState(false);
   /** Why the fight is waiting for a tap, if it is. */
   const [held, setHeld] = useState<HoldReason | null>(null);
@@ -141,13 +148,16 @@ export default function Encounter(props: EncounterProps) {
   const openLeave = useCallback(() => {
     if (dialogOpenRef.current) return;
     dialogOpenRef.current = true;
+    paidRef.current = null;
     engineRef.current?.pause();
+    setPaid(paidRef.current);
     setDialogOpen(true);
   }, []);
 
   const keepFighting = useCallback(() => {
     dialogOpenRef.current = false;
     setDialogOpen(false);
+    remindRef.current();
     engineRef.current?.resume();
   }, []);
 
@@ -155,6 +165,7 @@ export default function Encounter(props: EncounterProps) {
     propsRef.current.audio.unlock();
     heldRef.current = false;
     setHeld(null);
+    remindRef.current();
     const engine = engineRef.current;
     engine?.resume("hidden");
     engine?.resume("idle");
@@ -170,6 +181,7 @@ export default function Encounter(props: EncounterProps) {
     const fight = shapeFor(p.seed);
     let meter = staggerTrack(p.initialResults, fight);
     const collected: StrikeResult[] = [...p.initialResults];
+    let tries = [...p.attempts];
     let blow: DeathblowResult | null = p.initialDeathblow;
     let feedbackId = 0;
     let bannerId = 0;
@@ -182,6 +194,14 @@ export default function Encounter(props: EncounterProps) {
       timers.add(id);
     };
 
+    // Coming back at the top of a round: its telegraph was shown before the break, so show it again.
+    remindRef.current = () => {
+      const i = collected.length;
+      if (i >= fight.total || i % fight.perRound !== 0) return;
+      const next = moveFor(plan.moves[roundOf(i, fight)], fight.perRound);
+      setBanner({ id: ++bannerId, done: null, next, stakes: null, leaving: false });
+    };
+
     const engine = new Engine({
       canvas,
       boss: p.boss,
@@ -192,11 +212,12 @@ export default function Encounter(props: EncounterProps) {
       stagger: meter,
       deathblow: p.initialDeathblow,
       slipSpent: p.slipSpent,
+      stepsBack: p.stepsBack,
       reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       audio: p.audio,
       onStrikeStart: (index) => {
         setIntro(false);
-        setVoided(false);
+        setVoided(null);
         setFeedback(null);
         setActive(index);
         // The round banner fades as the next strike begins.
@@ -214,6 +235,13 @@ export default function Encounter(props: EncounterProps) {
         setActive(null);
         setFeedback(feedbackFor(result, ++feedbackId, trailingTrue(collected.slice(0, index + 1))));
         propsRef.current.onResult(index, result);
+        if (dialogOpenRef.current && result.offset === null) paidRef.current = "counted";
+      },
+      onLate: (index, result) => {
+        collected[index] = result;
+        setResults([...collected]);
+        setFeedback(feedbackFor(result, ++feedbackId, 0));
+        propsRef.current.onResult(index, result);
       },
       onRoundEnd: (round) => {
         const from = round * fight.perRound;
@@ -223,7 +251,7 @@ export default function Encounter(props: EncounterProps) {
         const next = nextRound < ROUNDS_PER_RUN ? moveFor(plan.moves[nextRound], fight.perRound) : null;
         const stakes = stakesFor(fight.finale, ROUNDS_PER_RUN - nextRound, meter);
         const shift = isPhaseShift(nextRound);
-        setBanner({ id, round: round + 1, avg: runScore(mine), next, stakes, leaving: false });
+        setBanner({ id, done: { round: round + 1, avg: runScore(mine) }, next, stakes, leaving: false });
         later(() => setBanner((b) => (b && b.id === id ? { ...b, leaving: true } : b)), shift ? 1700 : 2100);
         if (shift) {
           // The guardian turns (see PHASE_PEAK in arena.ts): its line takes the banner's place.
@@ -231,15 +259,18 @@ export default function Encounter(props: EncounterProps) {
           later(() => setPhaseCard({ id, line: boss.phaseTwo.line, rgb: boss.phaseTwo.eye, leaving: false }), 2500);
         }
       },
-      onVoid: (index, attempts) => {
+      onVoid: (index, attempts, stepsBack) => {
+        const last = dialogOpenRef.current && stepsBack >= FREE_VOIDS;
+        tries = attempts;
+        paidRef.current = last ? "last" : "void";
         setActive(null);
         setFeedback(null);
-        setVoided(true);
-        propsRef.current.onVoid(index, attempts);
+        setVoided(last ? "It will come again, changed. The next one you step out of counts." : "That strike is void and will come again, changed.");
+        propsRef.current.onVoid(index, attempts, stepsBack);
       },
       onPause: () => setStaggered(false),
       onHeld: (reason) => {
-        setVoided(false);
+        setVoided(null);
         heldRef.current = true;
         setHeld(reason);
       },
@@ -249,7 +280,7 @@ export default function Encounter(props: EncounterProps) {
       },
       onDeathblowStart: () => {
         setIntro(false);
-        setVoided(false);
+        setVoided(null);
         setFeedback(null);
         setBanner(null);
         setPhaseCard(null);
@@ -278,7 +309,7 @@ export default function Encounter(props: EncounterProps) {
         if (result.landed && fight.finale) later(() => setFallen(true), 1100);
         propsRef.current.onDeathblow(result);
       },
-      onComplete: () => propsRef.current.onComplete([...collected], blow),
+      onComplete: () => propsRef.current.onComplete([...collected], blow, tries),
     });
     engineRef.current = engine;
     engine.start();
@@ -381,6 +412,7 @@ export default function Encounter(props: EncounterProps) {
 
   const { boss, mode } = props;
 
+  const said = feedback ? `${feedback.title}, ${feedback.detail}` : "";
   // One region that is always there: readers skip a live region born with its words.
   const spoken = fallen
     ? `${boss.name} ${fallsVerb(boss)}.`
@@ -391,12 +423,8 @@ export default function Encounter(props: EncounterProps) {
       : phaseCard
         ? `Phase two. ${phaseCard.line}`
         : banner
-          ? `Round ${banner.round} of ${ROUNDS_PER_RUN}, average ${banner.avg}.${banner.next ? ` Next, ${banner.next.name}: ${banner.next.hint}.` : ""}${banner.stakes ? ` ${banner.stakes}` : ""}`
-          : voided
-            ? "That strike is void and will come again, changed."
-            : feedback
-              ? `${feedback.title}, ${feedback.detail}`
-              : "";
+          ? `${said && banner.done ? `${said}. ` : ""}${banner.done ? `Round ${banner.done.round} of ${ROUNDS_PER_RUN}, average ${banner.done.avg}.` : ""}${banner.next ? ` Next, ${banner.next.name}: ${banner.next.hint}.` : ""}${banner.stakes ? ` ${banner.stakes}` : ""}`
+          : (voided ?? said);
 
   return (
     <div ref={surfaceRef} className="game-surface fixed inset-0 z-10 flex justify-center bg-ink">
@@ -404,18 +432,24 @@ export default function Encounter(props: EncounterProps) {
         <p className="sr-only" role="status" aria-live="polite">
           {spoken}
         </p>
-        <div className="stage-edges absolute inset-0">
+        <div className="stage-edges absolute inset-0" data-parry role="button" tabIndex={0} aria-label="Parry: tap, or press Space, as the blade lands">
           <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
         </div>
 
         <div className="hud-scrim pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-14 pt-[max(env(safe-area-inset-top),0.9rem)] pb-10 [@media(max-height:700px)]:gap-1 [@media(max-height:700px)]:pt-[max(env(safe-area-inset-top),0.5rem)]">
-          <RoundBar shape={shape} boss={boss} practice={mode === "practice"} results={results} active={active} />
+          <RoundBar shape={shape} boss={boss} practice={mode === "practice"} results={results} active={active} opening={intro} />
           <StaggerBar shape={shape} state={stagger} deathblow={deathblow} />
           {intro && (
             <p className="fade-in mt-1 text-center text-lg leading-snug text-ash [text-shadow:0_1px_8px_rgba(0,0,0,0.9)]">
               <span className="font-display tracking-[0.14em] text-gold uppercase">{day.omen.name}</span>
               <br />
               <span className="italic">{day.omen.line}</span>
+              {props.initialResults.length > 0 && props.initialResults.length < shape.total && (
+                <>
+                  <br />
+                  <span className="text-bone">{resumed.name}</span>: <span className="italic">{resumed.hint}</span>
+                </>
+              )}
             </p>
           )}
         </div>
@@ -444,10 +478,14 @@ export default function Encounter(props: EncounterProps) {
             }`}
             aria-hidden="true"
           >
-            <p className="fade-in font-display text-xl tracking-[0.22em] text-gold-bright uppercase">
-              Round {banner.round} of {ROUNDS_PER_RUN}
-            </p>
-            <p className="fade-in text-xl text-bone tabular-nums">avg {banner.avg}</p>
+            {banner.done && (
+              <>
+                <p className="fade-in font-display text-xl tracking-[0.22em] text-gold-bright uppercase">
+                  Round {banner.done.round} of {ROUNDS_PER_RUN}
+                </p>
+                <p className="fade-in text-xl text-bone tabular-nums">avg {banner.done.avg}</p>
+              </>
+            )}
             {banner.next && (
               <div className="fade-in mt-3 px-6">
                 <p className="text-xl text-bone">
@@ -513,9 +551,7 @@ export default function Encounter(props: EncounterProps) {
             </div>
           )}
           {voided && (
-            <p className="fade-in px-6 text-lg text-ash italic">
-              That strike is void and will come again, changed.
-            </p>
+            <p className="fade-in px-6 text-lg text-balance text-ash italic">{voided}</p>
           )}
         </div>
 
@@ -551,7 +587,7 @@ export default function Encounter(props: EncounterProps) {
         )}
 
         {dialogOpen && (
-          <LeaveDialog mode={mode} onKeep={keepFighting} onLeave={props.onCancel} />
+          <LeaveDialog mode={mode} blow={paid} onKeep={keepFighting} onLeave={props.onCancel} />
         )}
       </div>
     </div>

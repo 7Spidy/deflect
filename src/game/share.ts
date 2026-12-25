@@ -15,6 +15,7 @@ import type { DeathblowResult } from "./stagger";
  * then the Deathblow mark: ⚔️ landed, 💨 missed, nothing if it never came.
  *
  *   Dflect Everywhere #12 · A (88) · Blood Moon
+ *   vs Mother Marrow. One tap per sword strike.
  *   🟡🟢🟢🟠🟢🟡🟢🟢🟡🟢 ⚔️
  *   Avg 41ms off, leaning early
  *   <site url>
@@ -40,6 +41,8 @@ export function buildShareText(
   /** The day's omen name, so shares from different days read differently. */
   omen?: string,
   deathblow: DeathblowResult | null = null,
+  /** The day's guardian. Names the foe and, for anyone new, the game. */
+  foe?: string,
 ): string {
   const score = runScore(results);
   const bias = biasOf(results);
@@ -59,5 +62,6 @@ export function buildShareText(
     rows[rows.length - 1] += ` ${deathblow.landed ? DEATHBLOW_LANDED : DEATHBLOW_MISSED}`;
   }
   const head = `${GAME_NAME} #${puzzle} · ${gradeFor(score)} (${score})${omen ? ` · ${omen}` : ""}`;
-  return [head, ...rows, biasLine, siteUrl].join("\n");
+  const versus = foe ? [`vs ${foe}. One tap per sword strike.`] : [];
+  return [head, ...versus, ...rows, biasLine, siteUrl].join("\n");
 }
