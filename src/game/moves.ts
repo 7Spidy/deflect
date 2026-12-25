@@ -45,7 +45,7 @@ export interface Move {
   hint: string;
   /**
    * Control points across the round, 0 = the boss's shortest hold, 1 = its
-   * longest. Interpolated, so any STRIKES_PER_ROUND works.
+   * longest. Interpolated, so any number of strikes works.
    */
   hold: readonly number[];
   /** Same, for swing speed (0 = fastest swing, 1 = slowest). */
