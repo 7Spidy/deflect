@@ -8,7 +8,7 @@ const P={beginner:[85,35],average:[45,12],expert:[18,0],early:[45,-60],late:[45,
 const names=(q.get('player')||'average').split(','),base=q.get('date')||'2026-12-25',report=[];
 const g=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283185*Math.random());
 const add=(d,i)=>{const t=new Date(d+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+i);return t.toISOString().slice(0,10)};
-const show=()=>{out.textContent=report.map(r=>JSON.stringify(r)).join('\n')};
+const show=()=>{out.textContent=report.map(r=>JSON.stringify(r,(k,v)=>k==='_fb'||k==='sync'?undefined:v)).join('\n')};
 const pct=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s.length?+s[Math.min(s.length-1,Math.floor(s.length*p))].toFixed(1):0};
 if(q.get('seen')!=='0'){localStorage.setItem('deflect:v1:seenWarmUp','true');localStorage.setItem('deflect:v1:seenFullFight','true')}else{localStorage.removeItem('deflect:v1:seenFullFight')}
 for(let i=0;i<n;i++){const date=add(base,i),name=names[i%names.length],p=P[name];const r={date,name,state:'load'};report.push(r);
@@ -21,12 +21,12 @@ for(let i=0;i<n;i++){const date=add(base,i),name=names[i%names.length],p=P[name]
   const btn=t=>[...d.querySelectorAll('button')].find(b=>b.textContent.trim().toLowerCase().startsWith(t));
   if(q.get('start')!=='0')setTimeout(()=>{(btn('begin')||btn('continue'))?.click();setTimeout(()=>{btn('stand ready')?.click();r.state='fight';t0=performance.now();dt.length=0;work.length=0;},300)},1200);
   let armed='',dbArmed=0;const fire=(at)=>{const go=()=>{const now=w.performance.now();if(at-now>5){setTimeout(go,Math.max(0,at-now-4));return}while(w.performance.now()<at);
-     const s=d.querySelector('.game-surface');if(s)s.dispatchEvent(new w.PointerEvent('pointerdown',{bubbles:true,cancelable:true,isPrimary:true,pointerType:'touch',button:0}))};go()};
+     const s=d.querySelector('.game-surface');const old=d.querySelector('.feedback-pop'),t1=w.performance.now();if(s)s.dispatchEvent(new w.PointerEvent('pointerdown',{bubbles:true,cancelable:true,isPrimary:true,pointerType:'touch',button:0}));const sync=d.querySelector('.feedback-pop')!==old;(r.sync??=[]).push(+sync);const see=()=>{const e=d.querySelector('.feedback-pop'),v=w.performance.now()-t1;if(e&&e!==old&&+w.getComputedStyle(e).opacity>.9){(r._fb??=[]).push(v);return}if(v<1500)o(see)};o(see)};go()};
   if(p)setInterval(()=>{const pre=d.querySelector('pre');if(!pre)return;const t=pre.textContent,m=/strike\s+(\d+) \(attempt (\d+)\)/.exec(t),imp=/impact at ([\d.]+)/.exec(t),db=/deathblow( retry)? \(mark in (-?\d+) ms\)/.exec(t);
     if(db){const key='db'+(db[1]||'');if(dbArmed!==key){dbArmed=key;fire(w.performance.now()+ +db[2]+p[1]+g()*p[0]*.8)}}
     if(m&&imp){const key=m[1]+'/'+m[2];if(key!==armed){armed=key;r.strike=+m[1];if(q.get('miss')&&q.get('miss').split('.').includes(m[1]))return;fire(+imp[1]+p[1]+g()*p[0])}}
   },30);
-  setInterval(()=>{r.fps=dt.length?+(1000/(dt.reduce((a,b)=>a+b,0)/dt.length)).toFixed(0):0;r.dt95=pct(dt,.95);r.dtMax=pct(dt,1);r.work50=pct(work,.5);r.work95=pct(work,.95);r.workMax=pct(work,1);
+  setInterval(()=>{r.fps=dt.length?+(1000/(dt.reduce((a,b)=>a+b,0)/dt.length)).toFixed(0):0;r.dt95=pct(dt,.95);r.dtMax=pct(dt,1);r.work50=pct(work,.5);r.work95=pct(work,.95);r.workMax=pct(work,1);if(r._fb){r.fb50=pct(r._fb,.5);r.fb95=pct(r._fb,.95);r.fbMax=pct(r._fb,1);r.syncShare=+(r.sync.reduce((a,b)=>a+b,0)/r.sync.length).toFixed(2)}
     const h=d.body.innerText;const sc=/Score (\d+) of 100/.exec(h);if(sc&&r.state==='fight'){r.state='done';r.score=+sc[1];r.secs=Math.round((performance.now()-t0)/1000)}show()},500);
  }}
 show();
