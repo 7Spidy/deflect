@@ -6,17 +6,15 @@ import {
   FEINT_MIN_HOLD_MS,
   FEINT_TAIL_MS,
   RAISE_MS,
-  roundOf,
   ROUNDS_PER_RUN,
   STALL_AT_FRACTION,
   STALL_DURATION_MS,
-  STRIKES_PER_ROUND,
-  STRIKES_PER_RUN,
   WARMUP_ROUNDS,
 } from "./config";
-import { MOVES, planDay, roundRanges, shapeAt, spread, tellSlot, type DayPlan } from "./moves";
+import { moveFor, planDay, roundRanges, shapeAt, spread, tellSlot, type DayPlan } from "./moves";
 import { seededRng } from "./prng";
 import { HANG_JITTER_MS, STALL_TAIL_MS } from "./rules";
+import { roundOf, shapeFor } from "./shape";
 
 export interface Feint {
   /** Start of the twitch, in ms after the hold begins. */
@@ -55,11 +53,12 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
  * always hangs on its last blow.
  */
 export function planDeception(seed: string, boss: Boss, day: DayPlan = planDay(seed, boss)): Deception[] {
-  const plan: Deception[] = new Array<Deception>(STRIKES_PER_RUN).fill(null);
+  const { perRound, total } = shapeFor(seed);
+  const plan: Deception[] = new Array<Deception>(total).fill(null);
   for (let r = WARMUP_ROUNDS; r < ROUNDS_PER_RUN; r++) {
     const rng = seededRng(`${seed}|${boss.id}|plan|${r}`);
     const ranges = roundRanges(boss, day, r);
-    const move = MOVES[day.moves[r]];
+    const move = moveFor(day.moves[r], perRound);
     const feintHit = rng() < ranges.feintChance;
     const stallHit = rng() < ranges.stallChance;
     const slotRoll = rng();
@@ -74,8 +73,8 @@ export function planDeception(seed: string, boss: Boss, day: DayPlan = planDay(s
       kind = stallHit ? "stall" : null;
     }
     if (kind) {
-      const slot = tellSlot(move, STRIKES_PER_ROUND) ?? Math.floor(slotRoll * STRIKES_PER_ROUND);
-      plan[r * STRIKES_PER_ROUND + slot] = kind;
+      const slot = tellSlot(move, perRound) ?? Math.floor(slotRoll * perRound);
+      plan[r * perRound + slot] = kind;
     }
   }
   return plan;
@@ -105,10 +104,12 @@ export function generateStrike(
   const atRoll = rng();
   const durRoll = rng();
 
-  const round = roundOf(index);
-  const k = index - round * STRIKES_PER_ROUND;
+  const shape = shapeFor(seed);
+  const { perRound } = shape;
+  const round = roundOf(index, shape);
+  const k = index - round * perRound;
   const ranges = roundRanges(boss, day, round);
-  const move = MOVES[day.moves[round]];
+  const move = moveFor(day.moves[round], perRound);
   const jitter = move.jitter * day.omen.jitterScale;
   const [holdMin, holdMax] = ranges.hold;
   const [swingMin, swingMax] = ranges.swing;
@@ -117,8 +118,8 @@ export function generateStrike(
   // A feint needs room inside the hold, so feint strikes map the move's shape
   // onto the upper part of the hold range. Still always within [holdMin, holdMax].
   const lo = hasFeint ? Math.max(holdMin, FEINT_MIN_HOLD_MS) : holdMin;
-  const holdU = spread(shapeAt(move.hold, k, STRIKES_PER_ROUND), jitter, holdRoll);
-  const swingU = spread(shapeAt(move.swing, k, STRIKES_PER_ROUND), jitter, swingRoll);
+  const holdU = spread(shapeAt(move.hold, k, perRound), jitter, holdRoll);
+  const swingU = spread(shapeAt(move.swing, k, perRound), jitter, swingRoll);
   const holdMs = Math.round(lerp(lo, holdMax, holdU));
   const swingMs = Math.round(lerp(swingMin, swingMax, swingU));
 
@@ -159,7 +160,7 @@ export function generateEncounter(
 ): Strike[] {
   const plan = planDeception(seed, boss, day);
   const strikes: Strike[] = [];
-  for (let i = 0; i < STRIKES_PER_RUN; i++) {
+  for (let i = 0; i < shapeFor(seed).total; i++) {
     strikes.push(generateStrike(seed, boss, i, attempts[i] ?? 0, plan[i], day));
   }
   return strikes;

@@ -1,9 +1,10 @@
-import { GAME_NAME, ROUNDS_PER_RUN, STRIKES_PER_ROUND } from "./config";
+import { GAME_NAME, ROUNDS_PER_RUN } from "./config";
+import type { RunShape } from "./shape";
 import { DEATHBLOW_BEATS } from "./stagger";
 
 /**
  * Player-facing copy that quotes the run structure. Everything derives from
- * config, so changing ROUNDS_PER_RUN or STRIKES_PER_ROUND updates every screen.
+ * config and the day's shape, so changing either updates every screen.
  */
 
 const WORDS = [
@@ -17,7 +18,6 @@ export const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.s
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 const rounds = () => plural(ROUNDS_PER_RUN, "round", "rounds");
-const strikes = () => plural(STRIKES_PER_ROUND, "strike", "strikes");
 
 const ORDINALS = ["zeroth", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"] as const;
 
@@ -29,16 +29,13 @@ export const tagline = (): string =>
   `A daily parry. ${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()}. One tap per strike.`;
 
 /** What the warm-up leaves unsaid, in three lines. */
-export const rulesInBrief = (): string[] => [
-  `${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()}, ${numberWord(STRIKES_PER_ROUND)} ${strikes()} each. One tap per strike.`,
+export const rulesInBrief = (shape: RunShape): string[] => [
+  `${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()}, ${numberWord(shape.perRound)} ${plural(shape.perRound, "strike", "strikes")} each. One tap per strike.`,
   "Some blows lie. The edge flashes only when one is real.",
-  `Parry well and it staggers. Then strike on the ${deathblowBeat()}.`,
+  shape.finale
+    ? `End the fight with its stagger past the mark. Then strike on the ${deathblowBeat()}.`
+    : `Parry well and it staggers. Then strike on the ${deathblowBeat()}.`,
 ];
-
-/** How-to line 3. */
-export const howToStrikes = (): string =>
-  `${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()} of ${numberWord(STRIKES_PER_ROUND)} ${strikes()}. ` +
-  `One chance each. Beware false starts, and the blade that hangs.`;
 
 /** Metadata and Open Graph description. */
 export const pitch = (): string =>

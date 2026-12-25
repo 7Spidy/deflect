@@ -41,7 +41,7 @@ falls back to the project's production URL).
 
 ## Fair reads
 
-From `FAIR_READS_FROM` (1 Jan 2027) and in practice: no swing is shorter than
+From `NEW_RULES_FROM` (1 Jan 2027) and in practice: no swing is shorter than
 `READ_SWING_MS`, a stall always leaves `STALL_TAIL_MS` after it lets go, and every hang
 in one night lasts the same beat, so the first teaches the rest. Earlier dates keep the
 encounter they were played with; a test holds a fingerprint of all of them.

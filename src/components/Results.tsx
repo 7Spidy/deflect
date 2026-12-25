@@ -5,7 +5,7 @@ import { readRun } from "@/game/advice";
 import type { Boss } from "@/game/bosses";
 import { MISS_WINDOW_MS, PERFECT_WINDOW_MS } from "@/game/config";
 import { addDays, bossForDate, msUntilNextLocalDay, toDateString } from "@/game/daily";
-import { MOVES, planDay } from "@/game/moves";
+import { moveFor, planDay } from "@/game/moves";
 import {
   GRADE_TITLES,
   gradeFor,
@@ -15,7 +15,8 @@ import {
   type StrikeResult,
 } from "@/game/scoring";
 import { scoreColor } from "@/game/shareImage";
-import { staggerPeak, type DeathblowResult } from "@/game/stagger";
+import { shapeFor } from "@/game/shape";
+import { STAGGER_MARK, staggerPeak, staggerTrack, type DeathblowResult } from "@/game/stagger";
 import { liveStreak, type Stats } from "@/game/stats";
 import ShareActions from "./ShareActions";
 import { Footer, Logo } from "./ui";
@@ -161,6 +162,7 @@ export default function Results(props: ResultsProps) {
   const { mode, boss, seed, stats, puzzle, results, date } = props;
   const score = runScore(results);
   const grade = gradeFor(score);
+  const shape = shapeFor(seed);
   const reading = readRun(results, seed, boss);
   const day = mode === "daily" ? planDay(seed, boss) : null;
   const streak = mode === "daily" && stats ? liveStreak(stats, date) : 0;
@@ -178,7 +180,7 @@ export default function Results(props: ResultsProps) {
         </p>
         {day && (
           <p className="-mt-3 text-lg text-ash italic">
-            {day.omen.name}, favouring {MOVES[day.signature].name}
+            {day.omen.name}, favouring {moveFor(day.signature, shape.perRound).name}
           </p>
         )}
 
@@ -197,7 +199,9 @@ export default function Results(props: ResultsProps) {
               ? `⚔ Deathblow landed${blow.slipped ? " (one slip)" : ""}${blowMs === null ? "" : `, ${blowMs === 0 ? "dead on" : `${blowMs} ms ${(blow.offset ?? 0) < 0 ? "early" : "late"}`}`}`
               : blow
                 ? `Staggered it, but the Deathblow ${blowMs === null ? "never came" : "missed"}`
-                : `Never staggered (meter peaked at ${staggerPeak(results)})`}
+                : shape.finale
+                  ? `It kept its feet: stagger ${staggerTrack(results, shape).value}, ${STAGGER_MARK} needed`
+                  : `Never staggered (meter peaked at ${staggerPeak(results, shape)})`}
           </p>
         </section>
 
@@ -222,6 +226,7 @@ export default function Results(props: ResultsProps) {
             puzzle={puzzle}
             bossName={boss.name}
             results={results}
+            perRound={shape.perRound}
             omen={day?.omen.name}
             deathblow={blow}
           />

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GameAudio } from "@/game/audio";
 import { BOSSES, type Boss } from "@/game/bosses";
-import { ROUNDS_PER_RUN, roundOf, STRIKES_PER_RUN } from "@/game/config";
+import { ROUNDS_PER_RUN } from "@/game/config";
 import { tagline } from "@/game/copy";
 import {
   bossForDate,
@@ -15,7 +15,9 @@ import {
   WEEKDAY_NAMES,
   weekdayOf,
 } from "@/game/daily";
+import { moveFor, planDay } from "@/game/moves";
 import type { StrikeResult } from "@/game/scoring";
+import { roundOf, shapeFor } from "@/game/shape";
 import { runFinished, type DeathblowResult } from "@/game/stagger";
 import { applyRun, emptyStats, liveStreak, type Stats } from "@/game/stats";
 import {
@@ -38,12 +40,12 @@ import Results from "./Results";
 import Spar from "./Spar";
 import StatsModal from "./StatsModal";
 import { Footer, Logo, MuteToggle } from "./ui";
-import { MOVES, planDay } from "@/game/moves";
 
 /** What makes today's fight unlike last week's: the omen and the favoured move. */
 function TodayCard({ boss, date }: { boss: Boss; date: string }) {
-  const day = planDay(dailySeed(date), boss);
-  const move = MOVES[day.signature];
+  const seed = dailySeed(date);
+  const day = planDay(seed, boss);
+  const move = moveFor(day.signature, shapeFor(seed).perRound);
   return (
     <div className="mt-3 flex flex-col items-center gap-1 border-y border-gold/25 px-4 py-2 text-lg">
       <p className="text-ash">
@@ -226,15 +228,18 @@ export default function Game() {
 
   /** Practice against `boss`, or anyone. */
   const startPractice = (boss?: Boss) => {
+    if (!boot) return;
     audio().unlock();
+    // Dated, so practice is fought by the same rules as today's fight.
+    const seed = `practice:${boot.date}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
     setRun({
       id: Date.now(),
       mode: "practice",
       boss: boss ?? BOSSES[Math.floor(Math.random() * BOSSES.length)],
-      seed: `practice:${Date.now()}:${Math.random().toString(36).slice(2)}`,
+      seed,
       initialResults: [],
       initialDeathblow: null,
-      attempts: new Array<number>(STRIKES_PER_RUN).fill(0),
+      attempts: new Array<number>(shapeFor(seed).total).fill(0),
       slipSpent: false,
     });
     setScreen("encounter");
@@ -250,7 +255,7 @@ export default function Game() {
     if (run?.mode !== "daily" || !boot) return;
     updateDaily((rec) => {
       const results = [...rec.results.slice(0, index), result];
-      return { ...rec, results, inProgress: null, done: runFinished(results, rec.deathblow) };
+      return { ...rec, results, inProgress: null, done: runFinished(results, rec.deathblow, shapeFor(run.seed)) };
     });
     recordIfDone();
   };
@@ -258,7 +263,7 @@ export default function Game() {
   // The Deathblow is saved like a strike: once played it is never replayed.
   const onDeathblow = (result: DeathblowResult) => {
     if (run?.mode !== "daily" || !boot) return;
-    updateDaily((rec) => ({ ...rec, deathblow: result, done: runFinished(rec.results, result) }));
+    updateDaily((rec) => ({ ...rec, deathblow: result, done: runFinished(rec.results, result, shapeFor(run.seed)) }));
     recordIfDone();
   };
 
@@ -316,6 +321,7 @@ export default function Game() {
   const partial = (daily?.results.length ?? 0) > 0;
   const streak = boot.override ? 0 : liveStreak(stats, boot.date);
   const lastNight = !boot.override && boot.date !== toDateString(new Date());
+  const todayShape = shapeFor(dailySeed(boot.date));
 
   return (
     <>
@@ -356,9 +362,9 @@ export default function Game() {
               </button>
               {partial && (
                 <p className="text-lg text-ash">
-                  {(daily?.results.length ?? 0) >= STRIKES_PER_RUN
+                  {(daily?.results.length ?? 0) >= todayShape.total
                     ? "The guardian is staggered. The Deathblow awaits."
-                    : `Round ${roundOf(daily?.results.length ?? 0) + 1} of ${ROUNDS_PER_RUN} awaits.`}
+                    : `Round ${roundOf(daily?.results.length ?? 0, todayShape) + 1} of ${ROUNDS_PER_RUN} awaits.`}
                   {lastNight && " Last night's fight still counts until 3 AM."}
                 </p>
               )}

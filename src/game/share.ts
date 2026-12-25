@@ -1,4 +1,4 @@
-import { GAME_NAME, STRIKES_PER_ROUND } from "./config";
+import { GAME_NAME } from "./config";
 import {
   biasOf,
   gradeFor,
@@ -24,10 +24,10 @@ export const DEATHBLOW_LANDED = "⚔️";
 export const DEATHBLOW_MISSED = "💨";
 
 /** Average score of each round, in order. A partial last round averages what it has. */
-export function roundScores(results: readonly StrikeResult[]): number[] {
+export function roundScores(results: readonly StrikeResult[], perRound: number): number[] {
   const out: number[] = [];
-  for (let i = 0; i < results.length; i += STRIKES_PER_ROUND) {
-    out.push(runScore(results.slice(i, i + STRIKES_PER_ROUND)));
+  for (let i = 0; i < results.length; i += perRound) {
+    out.push(runScore(results.slice(i, i + perRound)));
   }
   return out;
 }
@@ -35,6 +35,7 @@ export function roundScores(results: readonly StrikeResult[]): number[] {
 export function buildShareText(
   puzzle: number,
   results: readonly StrikeResult[],
+  perRound: number,
   siteUrl: string,
   /** The day's omen name, so shares from different days read differently. */
   omen?: string,
@@ -49,7 +50,7 @@ export function buildShareText(
       : `Avg ${Math.round(bias.meanAbs)}ms off, ${
           lean === "even" ? "no lean" : `leaning ${lean}`
         }`;
-  const emoji = roundScores(results).map(strikeEmoji);
+  const emoji = roundScores(results, perRound).map(strikeEmoji);
   const rows: string[] = [];
   for (let i = 0; i < emoji.length; i += SHARE_ROW) {
     rows.push(emoji.slice(i, i + SHARE_ROW).join(""));

@@ -27,12 +27,14 @@ export default function ShareActions({
   puzzle,
   bossName,
   results,
+  perRound,
   omen,
   deathblow,
 }: {
   puzzle: number;
   bossName: string;
   results: StrikeResult[];
+  perRound: number;
   omen?: string;
   deathblow?: DeathblowResult | null;
 }) {
@@ -89,7 +91,7 @@ export default function ShareActions({
     timer.current = window.setTimeout(() => setFlash(null), FEEDBACK_MS);
   };
 
-  const text = () => buildShareText(puzzle, results, siteUrl(), omen, deathblow ?? null);
+  const text = () => buildShareText(puzzle, results, perRound, siteUrl(), omen, deathblow ?? null);
 
   const onShare = async () => {
     const outcome = await shareText(text());

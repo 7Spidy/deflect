@@ -1,12 +1,12 @@
-import { STRIKES_PER_RUN } from "./config";
-import { addDays } from "./daily";
+import { addDays, dailySeed } from "./daily";
 import type { StrikeResult } from "./scoring";
+import { shapeFor } from "./shape";
 import { runFinished, type DeathblowResult } from "./stagger";
 import { emptyStats, type Stats } from "./stats";
 
 const PREFIX = "deflect:v1:";
 /**
- * Daily records are v2 (a run is 30 strikes now, 5 before). Stats stay on v1 so
+ * Daily records are v2 (a run is ten rounds now, five strikes before). Stats stay on v1 so
  * streaks survive. Old v1 daily records are dropped by pruneDaily.
  */
 const DAILY_PREFIX = "deflect:v2:daily:";
@@ -52,7 +52,7 @@ export function emptyDaily(date: string): DailyRecord {
   return {
     date,
     results: [],
-    attempts: new Array<number>(STRIKES_PER_RUN).fill(0),
+    attempts: new Array<number>(shapeFor(dailySeed(date)).total).fill(0),
     inProgress: null,
     deathblow: null,
     done: false,
@@ -69,10 +69,11 @@ export function loadDaily(date: string): DailyRecord {
   if (!rec || rec.date !== date || !Array.isArray(rec.results)) {
     return emptyDaily(date);
   }
+  const shape = shapeFor(dailySeed(date));
   const attempts = emptyDaily(date).attempts.map((_, i) => rec.attempts?.[i] ?? 0);
-  const results = rec.results.slice(0, STRIKES_PER_RUN);
+  const results = rec.results.slice(0, shape.total);
   let inProgress = rec.inProgress ?? null;
-  if (inProgress !== null && inProgress >= results.length && inProgress < STRIKES_PER_RUN) {
+  if (inProgress !== null && inProgress >= results.length && inProgress < shape.total) {
     attempts[inProgress] += 1;
   }
   inProgress = null;
@@ -85,7 +86,7 @@ export function loadDaily(date: string): DailyRecord {
     deathblow,
     slipSpent: rec.slipSpent === true,
     // A record finished before stagger existed keeps its finished state.
-    done: rec.done === true && results.length >= STRIKES_PER_RUN ? true : runFinished(results, deathblow),
+    done: rec.done === true && results.length >= shape.total ? true : runFinished(results, deathblow, shape),
   };
   write(DAILY_PREFIX + date, fixed);
   return fixed;

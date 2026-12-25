@@ -9,7 +9,7 @@ import {
   WARMUP_ROUNDS,
 } from "./config";
 import { seededRng } from "./prng";
-import { hangFor, hasFairReads, HONEST_LIE_CHANCE, readableSwing } from "./rules";
+import { hangFor, hasNewRules, HONEST_LIE_CHANCE, readableSwing } from "./rules";
 
 /**
  * What makes one day's fight feel unlike another's.
@@ -33,7 +33,9 @@ export type MoveId =
   | "rush"
   | "heavy"
   | "waver"
-  | "unruly";
+  | "unruly"
+  | "echo"
+  | "grave";
 
 export interface Move {
   id: MoveId;
@@ -52,6 +54,8 @@ export interface Move {
   jitter: number;
   /** If the round carries a feint or stall, it lands here (0..1 across the round). */
   tell?: { at: number; prefer: "feint" | "stall" };
+  /** The same move told in four strikes, where three points would blur it. */
+  four?: { hint?: string; hold?: readonly number[]; swing?: readonly number[] };
 }
 
 export const MOVES: Readonly<Record<MoveId, Move>> = {
@@ -96,6 +100,11 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
     swing: [0.3, 0.3, 0.6],
     jitter: 0.07,
     tell: { at: 1, prefer: "stall" },
+    four: {
+      hint: "three quick ones, and then it waits",
+      hold: [0.12, 0.12, 0.12, 0.95],
+      swing: [0.3, 0.3, 0.3, 0.6],
+    },
   },
   rush: {
     id: "rush",
@@ -105,6 +114,11 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
     swing: [0.6, 0.15, 0.15],
     jitter: 0.07,
     tell: { at: 0, prefer: "feint" },
+    four: {
+      hint: "one long wait, then three short ones",
+      hold: [0.95, 0.08, 0.08, 0.08],
+      swing: [0.6, 0.15, 0.15, 0.15],
+    },
   },
   heavy: {
     id: "heavy",
@@ -122,6 +136,11 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
     hold: [0.15, 0.9, 0.2],
     swing: [0.4, 0.7, 0.3],
     jitter: 0.12,
+    four: {
+      hint: "short, long, short, long",
+      hold: [0.15, 0.9, 0.15, 0.9],
+      swing: [0.35, 0.7, 0.35, 0.7],
+    },
   },
   unruly: {
     id: "unruly",
@@ -131,7 +150,32 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
     swing: [0.5],
     jitter: 0.5,
   },
+  echo: {
+    id: "echo",
+    name: "The Echo",
+    hint: "a pair, a long breath, and the pair again",
+    hold: [0.35, 0.08, 0.95, 0.08],
+    swing: [0.35, 0.25, 0.5, 0.25],
+    jitter: 0.07,
+    tell: { at: 0.67, prefer: "feint" },
+  },
+  grave: {
+    id: "grave",
+    name: "Quick Grave",
+    hint: "three long waits, and then hardly any",
+    hold: [0.75, 0.75, 0.75, 0.05],
+    swing: [0.6, 0.6, 0.6, 0.2],
+    jitter: 0.07,
+    tell: { at: 0.33, prefer: "stall" },
+  },
 };
+
+const IN_FOUR = Object.fromEntries(
+  Object.values(MOVES).map((m) => [m.id, { ...m, ...m.four }]),
+) as Readonly<Record<MoveId, Move>>;
+
+/** A move as it is fought in a round of `perRound` strikes. */
+export const moveFor = (id: MoveId, perRound: number): Move => (perRound >= 4 ? IN_FOUR : MOVES)[id];
 
 export type OmenId = "clear" | "bloodMoon" | "longNight" | "thinVeil" | "steadyHand" | "ashfall";
 
@@ -272,8 +316,12 @@ function pick<T>(items: readonly T[], roll: number): T {
 export function planDay(seed: string, boss: Boss): DayPlan {
   const omen = omenFor(seed);
   const rng = seededRng(`${seed}|${boss.id}|moves`);
+  const fair = hasNewRules(seed);
+  const pools = fair
+    ? { one: [...boss.moves.one, ...(boss.moves.newOne ?? [])], two: [...boss.moves.two, ...(boss.moves.newTwo ?? [])] }
+    : boss.moves;
   // Measured Cuts is the warm-up, too plain to be anyone's favourite.
-  const all = [...new Set([...boss.moves.one, ...boss.moves.two])];
+  const all = [...new Set([...pools.one, ...pools.two])];
   const pool = all.filter((m) => m !== "measured");
   const signature = pick(pool.length ? pool : all, rng());
 
@@ -300,12 +348,12 @@ export function planDay(seed: string, boss: Boss): DayPlan {
       moves.push(signature);
       continue;
     }
-    const phasePool = isPhaseTwo(r) ? boss.moves.two : boss.moves.one;
+    const phasePool = isPhaseTwo(r) ? pools.two : pools.one;
     const prev = moves[r - 1];
     const fresh = phasePool.filter((m) => m !== prev && m !== signature);
     moves.push(pick(fresh.length ? fresh : phasePool, poolRoll));
   }
-  return { omen, signature, moves, fair: hasFairReads(seed), hangMs: hangFor(seed, boss.id) };
+  return { omen, signature, moves, fair, hangMs: hangFor(seed, boss.id) };
 }
 
 /** The boss's ranges and odds for one round, after the omen and the phase. */

@@ -10,19 +10,16 @@ import {
   IDLE_STRIKES,
   INTRO_MS,
   isPhaseShift,
-  isRoundEnd,
-  MIN_CYCLE_MS,
   MISS_WINDOW_MS,
   OUTRO_MS,
   RAISE_MS,
-  roundOf,
-  STRIKES_PER_RUN,
 } from "./config";
 import { bladePose, generateEncounter, impactOffsetMs, type Strike } from "./generator";
-import { MOVES, planDay, type DayPlan } from "./moves";
-import { breakAfter } from "./pacing";
+import { moveFor, planDay, type DayPlan, type Move } from "./moves";
+import { nextStrikeAt, roundPad } from "./pacing";
 import { computeLayout, Scene, type Layout } from "./scene";
 import { makeResult, type StrikeResult } from "./scoring";
+import { isRoundEnd, roundOf, shapeFor, type RunShape } from "./shape";
 import {
   DEATHBLOW_BEAT_MS,
   DEATHBLOW_BEATS,
@@ -37,6 +34,9 @@ import {
   type DeathblowResult,
   type StaggerState,
 } from "./stagger";
+
+/** From the last blow to the first beat of the Deathblow that ends the fight. */
+const FINALE_BREATH_MS = 1700;
 
 export interface EngineOptions {
   canvas: HTMLCanvasElement;
@@ -144,6 +144,9 @@ export class Engine {
   private ctx: CanvasRenderingContext2D;
   private scene: Scene;
   private day: DayPlan;
+  private shape: RunShape;
+  /** Tonight's extra breath between rounds. */
+  private pad: number;
   private layout: Layout = computeLayout(1, 2);
   private dpr = 1;
   private raf = 0;
@@ -197,10 +200,12 @@ export class Engine {
     if (!ctx) throw new Error("Canvas 2D is not available");
     this.ctx = ctx;
     this.day = planDay(o.seed, o.boss);
+    this.shape = shapeFor(o.seed);
+    this.pad = o.spar ? 0 : roundPad(o.seed, o.boss);
     this.scene = new Scene(o.boss, o.reducedMotion, o.seed, this.day.omen);
     this.index = o.startIndex;
     // Resuming a saved run: the arena already carries the marks of the rounds behind it.
-    this.scene.restore(roundOf(o.startIndex));
+    this.scene.restore(roundOf(o.startIndex, this.shape));
     this.attempts = [...o.attempts];
     this.trueStreak = o.priorTrueStreak ?? 0;
     this.stagger = o.stagger;
@@ -215,8 +220,8 @@ export class Engine {
     this.nextAt = now + (this.o.spar ? GAP_MS : INTRO_MS);
     this.mode = "intro";
     // The first round's motif, near the end of the reveal.
-    if (!this.o.spar && this.index < STRIKES_PER_RUN) {
-      this.o.audio.motif(MOVES[this.day.moves[roundOf(this.index)]], this.o.boss.interlude.kind, INTRO_MS / 1000 - 1.25);
+    if (!this.o.spar && this.index < this.shape.total) {
+      this.o.audio.motif(this.moveOf(roundOf(this.index, this.shape)), this.shape.perRound, this.o.boss.interlude.kind, INTRO_MS / 1000 - 1.25);
     }
     document.addEventListener("visibilitychange", this.onVisibility);
     this.raf = requestAnimationFrame(this.frame);
@@ -405,6 +410,10 @@ export class Engine {
     };
   }
 
+  private moveOf(round: number): Move {
+    return moveFor(this.day.moves[round], this.shape.perRound);
+  }
+
   private beginStrike(now: number): void {
     if (this.o.spar) {
       this.strike = this.o.spar.next(this.index);
@@ -509,7 +518,7 @@ export class Engine {
     if (offset === null) this.idle += 1;
 
     if (this.o.spar) {
-      this.nextAt = Math.max(now + GAP_MS, this.t0 + MIN_CYCLE_MS);
+      this.nextAt = now + GAP_MS;
       this.strike = null;
       this.stalled = false;
       this.index += 1;
@@ -520,24 +529,22 @@ export class Engine {
 
     // Stagger: fold this result into the meter (the same pure step a resume replays).
     const before = this.stagger;
-    this.stagger = staggerStep(before, this.index, score);
+    this.stagger = staggerStep(before, this.index, score, this.shape);
     if (this.stagger !== before) this.o.onStagger?.(this.stagger);
     if (before.brokeAt === null && this.stagger.brokeAt !== null) this.owed = true;
 
-    // Next strike: never sooner than the cycle floor, plus a beat between rounds
-    // (longer before phase two). This is what guarantees the run length (see pacing.ts).
-    const floorAt = this.t0 + MIN_CYCLE_MS;
-    this.nextAt = Math.max(now + GAP_MS, floorAt) + breakAfter(this.index);
-    if (isRoundEnd(this.index)) {
-      const round = roundOf(this.index);
+    // This is what guarantees the run length (see pacing.ts).
+    this.nextAt = nextStrikeAt(this.index, this.shape, this.t0, now, this.pad);
+    if (isRoundEnd(this.index, this.shape)) {
+      const round = roundOf(this.index, this.shape);
       // The between-round beat. It runs inside the break and is fixed before the
       // next strike exists, so it can say nothing about that strike's timing.
-      if (this.index < STRIKES_PER_RUN - 1) {
+      if (this.index < this.shape.total - 1) {
         const shift = isPhaseShift(round + 1);
         this.scene.interlude(round, now, shift);
         this.o.audio.interlude(this.o.boss.interlude.kind, shift);
         // The next round's motif, after the beat (and after the turn, before phase two).
-        this.o.audio.motif(MOVES[this.day.moves[round + 1]], this.o.boss.interlude.kind, shift ? 3.75 : 1.8);
+        this.o.audio.motif(this.moveOf(round + 1), this.shape.perRound, this.o.boss.interlude.kind, shift ? 3.75 : 1.8);
       }
       this.o.onRoundEnd?.(round);
     }
@@ -545,12 +552,14 @@ export class Engine {
     this.strike = null;
     this.stalled = false;
     this.index += 1;
-    if (this.index >= STRIKES_PER_RUN && !this.owed) {
+    if (this.index >= this.shape.total && !this.owed) {
       this.mode = "outro";
       this.nextAt = now + OUTRO_MS;
     } else {
-      // A Deathblow owed after the final strike still gets its turn before the outro.
+      // A Deathblow owed after the final strike gets its turn before the outro,
+      // after a held breath: the guardian drops before the count begins.
       this.mode = "gap";
+      if (this.index >= this.shape.total) this.nextAt = now + FINALE_BREATH_MS;
     }
     if (this.mode === "gap" && this.idle >= IDLE_STRIKES && !this.paused) {
       // The phone was put down. Do not play the rest of the day out to nobody.
@@ -617,7 +626,7 @@ export class Engine {
     }
     this.anim = { from: this.angle, start: now, segs: [{ to: REST, dur: 500, ease: easeOutCubic }] };
     this.o.onDeathblow?.(result);
-    if (this.index >= STRIKES_PER_RUN) {
+    if (this.index >= this.shape.total) {
       this.mode = "outro";
       this.nextAt = now + OUTRO_MS + 600;
     } else {
@@ -681,7 +690,7 @@ export class Engine {
 
     if ((this.mode === "intro" || this.mode === "gap") && now >= this.nextAt) {
       if (this.owed) this.beginDeathblow(now);
-      else if (this.o.spar || this.index < STRIKES_PER_RUN) this.beginStrike(now);
+      else if (this.o.spar || this.index < this.shape.total) this.beginStrike(now);
       else {
         this.mode = "outro";
         this.nextAt = now + OUTRO_MS;

@@ -1,12 +1,15 @@
-import { isRoundEnd, MISS_WINDOW_MS, STRIKES_PER_RUN } from "./config";
+import { MISS_WINDOW_MS } from "./config";
 import type { StrikeResult } from "./scoring";
+import { isRoundEnd, type RunShape } from "./shape";
 
 /**
  * Stagger (posture, as in Sekiro). Good deflects fill the guardian's stagger
- * meter; misses and the breath it catches between rounds drain it. Fill it and
- * the guardian staggers: one Deathblow, a single fixed-rhythm tap (with one slip
- * forgiven), the same for everyone. One Deathblow per run at most. It never
- * changes the run score; it is the run's climax and its own mark on the share.
+ * meter; misses and the breath it catches between rounds drain it. End the fight
+ * with the meter past the mark (STAGGER_MARK) and the guardian staggers: one
+ * Deathblow, a single fixed-rhythm tap (with one slip forgiven), the same for
+ * everyone. It never changes the run score; it is the run's climax and its own
+ * mark on the share. (In the first fights the meter broke the moment it filled,
+ * which for most players was halfway: see shape.ts.)
  *
  * Pure: the meter is a function of the results, so a resumed run rebuilds it
  * exactly, and the engine and the UI can never disagree.
@@ -17,6 +20,12 @@ export const STAGGER_MAX = 100;
 export const STAGGER_GAIN = { true: 12, clean: 8, glancing: 4, grazed: 0, miss: -12 } as const;
 /** Drained after every round's last strike: the guardian catches its breath. */
 export const STAGGER_ROUND_RECOVERY = 8;
+
+/** Where the meter must stand after the last strike of a fight with a finale. */
+export const STAGGER_MARK = 70;
+/** A finale's meter moves less per blow, so the last rounds still decide it. */
+export const FINALE_GAIN = { true: 8, clean: 5, glancing: 1, grazed: -3, miss: -10 } as const;
+export const FINALE_ROUND_RECOVERY = 6;
 
 /**
  * Deathblow rhythm. DEATHBLOW_BEATS heartbeat pulses, DEATHBLOW_BEAT_MS apart;
@@ -50,49 +59,57 @@ export interface DeathblowResult {
   slipped?: boolean;
 }
 
-export function staggerGain(score: number): number {
-  if (score >= 95) return STAGGER_GAIN.true;
-  if (score >= 75) return STAGGER_GAIN.clean;
-  if (score >= 40) return STAGGER_GAIN.glancing;
-  if (score > 0) return STAGGER_GAIN.grazed;
-  return STAGGER_GAIN.miss;
+export function staggerGain(score: number, shape: RunShape): number {
+  const gain = shape.finale ? FINALE_GAIN : STAGGER_GAIN;
+  if (score >= 95) return gain.true;
+  if (score >= 75) return gain.clean;
+  if (score >= 40) return gain.glancing;
+  if (score > 0) return gain.grazed;
+  return gain.miss;
 }
 
 export interface StaggerState {
   value: number;
-  /** Index of the strike whose result filled the meter, or null. */
+  /** Index of the strike whose result staggered it, or null. */
   brokeAt: number | null;
 }
 
 export const emptyStagger = (): StaggerState => ({ value: 0, brokeAt: null });
 
 /** Fold strike `index` (with `score`) into the meter. Once broken it stays full. */
-export function staggerStep(s: StaggerState, index: number, score: number): StaggerState {
+export function staggerStep(s: StaggerState, index: number, score: number, shape: RunShape): StaggerState {
   if (s.brokeAt !== null) return s;
-  let value = Math.max(0, Math.min(STAGGER_MAX, s.value + staggerGain(score)));
+  let value = Math.max(0, Math.min(STAGGER_MAX, s.value + staggerGain(score, shape)));
+  if (shape.finale) {
+    if (index >= shape.total - 1) {
+      return value >= STAGGER_MARK ? { value: STAGGER_MAX, brokeAt: index } : { value, brokeAt: null };
+    }
+    if (isRoundEnd(index, shape)) value = Math.max(0, value - FINALE_ROUND_RECOVERY);
+    return { value, brokeAt: null };
+  }
   if (value >= STAGGER_MAX) return { value: STAGGER_MAX, brokeAt: index };
-  if (isRoundEnd(index)) value = Math.max(0, value - STAGGER_ROUND_RECOVERY);
+  if (isRoundEnd(index, shape)) value = Math.max(0, value - STAGGER_ROUND_RECOVERY);
   return { value, brokeAt: null };
 }
 
 /** The meter after every result so far. */
-export function staggerTrack(results: readonly StrikeResult[]): StaggerState {
+export function staggerTrack(results: readonly StrikeResult[], shape: RunShape): StaggerState {
   let s = emptyStagger();
   results.forEach((r, i) => {
-    s = staggerStep(s, i, r.score);
+    s = staggerStep(s, i, r.score, shape);
   });
   return s;
 }
 
 /** Highest the meter reached in a run (100 if it broke). */
-export function staggerPeak(results: readonly StrikeResult[]): number {
+export function staggerPeak(results: readonly StrikeResult[], shape: RunShape): number {
   let s = emptyStagger();
   let peak = 0;
   results.forEach((r, i) => {
     const before = s.value;
-    s = staggerStep(s, i, r.score);
+    s = staggerStep(s, i, r.score, shape);
     // The peak is before the round's recovery is taken off.
-    peak = Math.max(peak, s.value, Math.min(STAGGER_MAX, before + Math.max(0, staggerGain(r.score))));
+    peak = Math.max(peak, s.value, Math.min(STAGGER_MAX, before + Math.max(0, staggerGain(r.score, shape))));
   });
   return peak;
 }
@@ -114,14 +131,16 @@ export function deathblowRetryMark(mark: number): number {
 export function deathblowPending(
   results: readonly StrikeResult[],
   deathblow: DeathblowResult | null | undefined,
+  shape: RunShape,
 ): boolean {
-  return !deathblow && staggerTrack(results).brokeAt !== null;
+  return !deathblow && staggerTrack(results, shape).brokeAt !== null;
 }
 
 /** A daily run is over when every strike resolved and no Deathblow is owed. */
 export function runFinished(
   results: readonly StrikeResult[],
   deathblow: DeathblowResult | null | undefined,
+  shape: RunShape,
 ): boolean {
-  return results.length >= STRIKES_PER_RUN && !deathblowPending(results, deathblow);
+  return results.length >= shape.total && !deathblowPending(results, deathblow, shape);
 }

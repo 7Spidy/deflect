@@ -1,7 +1,6 @@
 import type { InterludeKind } from "./bosses";
 
 import { BEAT_LAND as BEAT_AT, PHASE_PEAK as PHASE_AT } from "./arena";
-import { STRIKES_PER_ROUND } from "./config";
 import { motifNotes, type Move } from "./moves";
 
 /** Root note of each guardian's motif (Hz). Low and different per guardian. */
@@ -520,10 +519,10 @@ export class GameAudio {
    * guardian's own key, `at` seconds from now. Played in the round break
    * before the move, and near the end of the reveal for the first round.
    */
-  motif(move: Move, kind: InterludeKind, at: number): void {
+  motif(move: Move, perRound: number, kind: InterludeKind, at: number): void {
     if (!this.ctx || !this.master) return;
     const root = MOTIF_ROOT[kind];
-    for (const note of motifNotes(move, STRIKES_PER_ROUND)) {
+    for (const note of motifNotes(move, perRound)) {
       const f = root * Math.pow(2, note.semis / 12);
       const t = at + note.at;
       this.tone(f, t, 0.055, 0.32, "triangle");
