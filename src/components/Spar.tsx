@@ -113,14 +113,24 @@ export default function Spar({
         <div className="hud-scrim absolute inset-x-0 top-0 px-4 pt-[max(env(safe-area-inset-top),0.5rem)] pb-12">
           <div className="flex min-h-12 items-center justify-between">
             <p className="font-display text-base tracking-[0.16em] text-ash uppercase">Warm-up</p>
+            {!learned && lesson === "parry" && (
+              <p className="flex justify-center gap-3" role="img" aria-label={`${good} of ${SPAR_GOAL} parries`}>
+                {Array.from({ length: SPAR_GOAL }, (_, i) => (
+                  <span
+                    key={i}
+                    className={`h-3 w-3 rotate-45 border ${i < good ? "border-gold-bright bg-gold-bright" : "border-ash"}`}
+                  />
+                ))}
+              </p>
+            )}
             {!learned && (
-              <button type="button" className="btn btn-quiet px-3" onClick={onDone} data-notap>
+              <button type="button" className="btn btn-quiet -mr-2 px-3" onClick={onDone} data-notap>
                 Skip
               </button>
             )}
           </div>
           {!learned && (
-            <p className="mt-1 text-center text-2xl leading-snug text-bone" aria-live="polite">
+            <p className="mt-1 text-center text-2xl leading-snug text-balance text-bone" aria-live="polite">
               {lesson === "watch" && "Watch the blade fall."}
               {lesson === "parry" && (
                 <>
@@ -132,16 +142,6 @@ export default function Spar({
                   This one lies first. Wait until the edge <span className="text-gold-bright">flashes</span>.
                 </>
               )}
-            </p>
-          )}
-          {!learned && lesson === "parry" && (
-            <p className="mt-3 flex justify-center gap-3" role="img" aria-label={`${good} of ${SPAR_GOAL} parries`}>
-              {Array.from({ length: SPAR_GOAL }, (_, i) => (
-                <span
-                  key={i}
-                  className={`h-3 w-3 rotate-45 border ${i < good ? "border-gold-bright bg-gold-bright" : "border-ash/70"}`}
-                />
-              ))}
             </p>
           )}
         </div>
@@ -164,7 +164,9 @@ export default function Spar({
             </h2>
             <ul className="flex flex-col gap-4 text-xl leading-snug text-bone">
               {rulesInBrief().map((line) => (
-                <li key={line}>{line}</li>
+                <li key={line} className="text-balance">
+                  {line}
+                </li>
               ))}
             </ul>
             <button type="button" className="btn btn-primary" onClick={onDone} autoFocus>

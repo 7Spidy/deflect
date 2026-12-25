@@ -201,7 +201,7 @@ export default function Results(props: ResultsProps) {
           </p>
         </section>
 
-        {reading && <p className="px-2 text-xl leading-snug text-bone">{reading.advice}</p>}
+        {reading && <p className="px-2 text-xl leading-snug text-balance text-bone">{reading.advice}</p>}
 
         {streak > 0 && (
           <section aria-label="Records" className="flex justify-center divide-x divide-gold/30 border-y border-gold/25 py-2 text-lg text-ash">
