@@ -1,0 +1,33 @@
+<!doctype html><meta charset=utf-8><meta name=robots content=noindex><title>lab</title>
+<style>body{margin:0;background:#222;color:#ddd;font:13px monospace}iframe{width:390px;height:844px;border:0;background:#000}#f{display:flex;gap:6px;flex-wrap:wrap}pre{margin:4px;white-space:pre-wrap}</style>
+<pre id=out aria-label=report>lab</pre><div id=f></div>
+<script>
+// ?n=1&date=2026-12-25&player=average&w=390&h=844&at=<strike to freeze log>&clear=1&start=1
+const q=new URLSearchParams(location.search),n=+(q.get('n')||1),W=+(q.get('w')||390),H=+(q.get('h')||844);
+const P={beginner:[85,35],average:[45,12],expert:[18,0],early:[45,-60],late:[45,70],perfect:[0,0],none:null};
+const names=(q.get('player')||'average').split(','),base=q.get('date')||'2026-12-25',report=[];
+const g=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283185*Math.random());
+const add=(d,i)=>{const t=new Date(d+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+i);return t.toISOString().slice(0,10)};
+const show=()=>{out.textContent=report.map(r=>JSON.stringify(r)).join('\n')};
+const pct=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s.length?+s[Math.min(s.length-1,Math.floor(s.length*p))].toFixed(1):0};
+if(q.get('seen')!=='0')localStorage.setItem('deflect:v1:seenHowTo','true');
+for(let i=0;i<n;i++){const date=add(base,i),name=names[i%names.length],p=P[name];const r={date,name,state:'load'};report.push(r);
+ if(q.get('clear')!=='0')localStorage.removeItem('deflect:v2:daily:'+date);
+ const fr=document.createElement('iframe');fr.width=W;fr.height=H;fr.style.width=W+'px';fr.style.height=H+'px';fr.allow='autoplay; clipboard-write; web-share';fr.src='/?debug=1&date='+date+(q.get('x')||'');f.append(fr);
+ fr.onload=()=>{const w=fr.contentWindow,d=w.document;r.state='title';const dt=[],work=[],tapToFrame=[];let last=0;const o=w.requestAnimationFrame.bind(w);let inStrike=false;
+  w.requestAnimationFrame=cb=>o(t=>{const a=w.performance.now();cb(t);const b=w.performance.now();work.push(b-a)});
+  (function tick(t){if(last)dt.push(t-last);last=t;o(tick)})(0);
+  const css=d.createElement('style');css.textContent=(q.get('dbg')==='1'?'':'pre{opacity:0}');d.head.append(css);
+  const btn=t=>[...d.querySelectorAll('button')].find(b=>b.textContent.trim().toLowerCase().startsWith(t));
+  if(q.get('start')!=='0')setTimeout(()=>{(btn('begin')||btn('continue'))?.click();setTimeout(()=>{btn('stand ready')?.click();r.state='fight';dt.length=0;work.length=0;},300)},1200);
+  let armed='',dbArmed=0;const fire=(at)=>{const go=()=>{const now=w.performance.now();if(at-now>5){setTimeout(go,Math.max(0,at-now-4));return}while(w.performance.now()<at);
+     const s=d.querySelector('.game-surface');if(s)s.dispatchEvent(new w.PointerEvent('pointerdown',{bubbles:true,cancelable:true,isPrimary:true,pointerType:'touch',button:0}))};go()};
+  if(p)setInterval(()=>{const pre=d.querySelector('pre');if(!pre)return;const t=pre.textContent,m=/strike\s+(\d+) \(attempt (\d+)\)/.exec(t),imp=/impact at ([\d.]+)/.exec(t),db=/deathblow( retry)? \(mark in (-?\d+) ms\)/.exec(t);
+    if(db){const key='db'+(db[1]||'');if(dbArmed!==key){dbArmed=key;fire(w.performance.now()+ +db[2]+p[1]+g()*p[0]*.8)}}
+    if(m&&imp){const key=m[1]+'/'+m[2];if(key!==armed){armed=key;r.strike=+m[1];if(q.get('miss')&&q.get('miss').split('.').includes(m[1]))return;fire(+imp[1]+p[1]+g()*p[0])}}
+  },30);
+  setInterval(()=>{r.fps=dt.length?+(1000/(dt.reduce((a,b)=>a+b,0)/dt.length)).toFixed(0):0;r.dt95=pct(dt,.95);r.dtMax=pct(dt,1);r.work50=pct(work,.5);r.work95=pct(work,.95);r.workMax=pct(work,1);
+    const h=d.body.innerText;const sc=/Score (\d+) of 100/.exec(h);if(sc&&r.state==='fight'){r.state='done';r.score=+sc[1];r.secs=Math.round(dt.reduce((a,b)=>a+b,0)/1000)}show()},500);
+ }}
+show();
+</script>
