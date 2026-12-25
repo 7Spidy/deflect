@@ -411,7 +411,7 @@ export default function Encounter(props: EncounterProps) {
         {banner && (
           <div
             key={banner.id}
-            className={`pointer-events-none absolute inset-x-0 top-[40%] flex flex-col items-center text-center transition-opacity duration-300 [text-shadow:0_1px_10px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.9)] ${
+            className={`card-scrim pointer-events-none absolute inset-x-0 top-[40%] isolate flex flex-col items-center text-center transition-opacity duration-300 [text-shadow:0_1px_10px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.9)] ${
               banner.leaving ? "opacity-0" : "opacity-100"
             }`}
             aria-hidden="true"
@@ -425,7 +425,7 @@ export default function Encounter(props: EncounterProps) {
                 <p className="text-xl text-bone">
                   <span className="text-ash">Next:</span> {banner.next.name}
                 </p>
-                <p className="text-lg leading-snug text-ash italic">{banner.next.hint}</p>
+                <p className="text-lg leading-snug text-bone/85 italic">{banner.next.hint}</p>
               </div>
             )}
           </div>
@@ -433,7 +433,7 @@ export default function Encounter(props: EncounterProps) {
 
         {staggered && (
           <div
-            className="pointer-events-none absolute inset-x-0 top-[40%] flex flex-col items-center px-6 text-center [text-shadow:0_1px_10px_rgba(0,0,0,0.95)]"
+            className="card-scrim pointer-events-none absolute inset-x-0 top-[40%] isolate flex flex-col items-center px-6 text-center [text-shadow:0_1px_10px_rgba(0,0,0,0.95)]"
             aria-hidden="true"
           >
             <p className="fade-in font-display text-3xl font-bold tracking-[0.2em] text-blood uppercase">Staggered</p>
@@ -444,7 +444,7 @@ export default function Encounter(props: EncounterProps) {
         {phaseCard && (
           <div
             key={`phase-${phaseCard.id}`}
-            className={`pointer-events-none absolute inset-x-0 top-[40%] flex flex-col items-center px-6 text-center [text-shadow:0_1px_10px_rgba(0,0,0,0.95)] transition-opacity duration-300 ${
+            className={`card-scrim pointer-events-none absolute inset-x-0 top-[40%] isolate flex flex-col items-center px-6 text-center [text-shadow:0_1px_10px_rgba(0,0,0,0.95)] transition-opacity duration-300 ${
               phaseCard.leaving ? "opacity-0" : "opacity-100"
             }`}
             aria-hidden="true"

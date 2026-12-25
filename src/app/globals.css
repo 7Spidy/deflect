@@ -199,6 +199,15 @@ body {
   background: linear-gradient(180deg, rgba(6, 5, 8, 0.88) 0%, rgba(6, 5, 8, 0.62) 58%, rgba(6, 5, 8, 0) 100%);
 }
 
+/* Words over the guardian and the resting blade: dim what is behind them. */
+.card-scrim::before {
+  content: "";
+  position: absolute;
+  inset: -3.5rem 0;
+  z-index: -1;
+  background: linear-gradient(180deg, rgba(6, 5, 8, 0) 0%, rgba(6, 5, 8, 0.8) 26%, rgba(6, 5, 8, 0.8) 74%, rgba(6, 5, 8, 0) 100%);
+}
+
 /* The encounter surface: one thumb, nothing else may react. */
 .game-surface {
   touch-action: none;
