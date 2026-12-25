@@ -10,7 +10,7 @@ const g=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283185*Math.rando
 const add=(d,i)=>{const t=new Date(d+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+i);return t.toISOString().slice(0,10)};
 const show=()=>{out.textContent=report.map(r=>JSON.stringify(r)).join('\n')};
 const pct=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s.length?+s[Math.min(s.length-1,Math.floor(s.length*p))].toFixed(1):0};
-if(q.get('seen')!=='0')localStorage.setItem('deflect:v1:seenHowTo','true');
+if(q.get('seen')!=='0')localStorage.setItem('deflect:v1:seenWarmUp','true');
 for(let i=0;i<n;i++){const date=add(base,i),name=names[i%names.length],p=P[name];const r={date,name,state:'load'};report.push(r);
  if(q.get('clear')!=='0')localStorage.removeItem('deflect:v2:daily:'+date);
  const fr=document.createElement('iframe');fr.width=W;fr.height=H;fr.style.width=W+'px';fr.style.height=H+'px';fr.allow='autoplay; clipboard-write; web-share';fr.src='/?debug=1&date='+date+(q.get('x')||'');f.append(fr);
