@@ -5,7 +5,7 @@ import { addDays, bossForDate, dailySeed, playDate } from "../daily";
 import { generateEncounter } from "../generator";
 import { MOVES, planDay } from "../moves";
 import { hashString } from "../prng";
-import { FAIR_READS_FROM, HANG_JITTER_MS, hasFairReads, READ_SWING_MS, STALL_TAIL_MS } from "../rules";
+import { NEW_RULES_FROM, HANG_JITTER_MS, hasNewRules, READ_SWING_MS, STALL_TAIL_MS } from "../rules";
 import { makeResult } from "../scoring";
 import { sparNote } from "../spar";
 import { applyRun, emptyStats, liveStreak } from "../stats";
@@ -24,13 +24,13 @@ describe("fair reads", () => {
   });
 
   it("begin on their date, and in practice", () => {
-    expect(hasFairReads(dailySeed(addDays(FAIR_READS_FROM, -1)))).toBe(false);
-    expect(hasFairReads(dailySeed(FAIR_READS_FROM))).toBe(true);
-    expect(hasFairReads("practice:1:a")).toBe(true);
+    expect(hasNewRules(dailySeed(addDays(NEW_RULES_FROM, -1)))).toBe(false);
+    expect(hasNewRules(dailySeed(NEW_RULES_FROM))).toBe(true);
+    expect(hasNewRules("practice:1:a")).toBe(true);
   });
 
   it("every swing can be seen, and every hang leaves time to answer", () => {
-    for (const date of dates(FAIR_READS_FROM, 730)) {
+    for (const date of dates(NEW_RULES_FROM, 730)) {
       for (const s of encounter(date)) {
         expect(s.swingMs).toBeGreaterThanOrEqual(READ_SWING_MS);
         if (s.stall) expect(s.swingMs - s.stall.atMs).toBeGreaterThanOrEqual(STALL_TAIL_MS);
@@ -40,7 +40,7 @@ describe("fair reads", () => {
 
   it("one night, one hang; another night, another", () => {
     const seen = new Set<number>();
-    for (const date of dates(FAIR_READS_FROM, 365)) {
+    for (const date of dates(NEW_RULES_FROM, 365)) {
       const hang = planDay(dailySeed(date), bossForDate(date)).hangMs!;
       seen.add(hang);
       for (const s of encounter(date)) {
@@ -53,7 +53,7 @@ describe("fair reads", () => {
 
 describe("omens tell the truth", () => {
   it("under the Thin Veil every guardian lies, and on other nights the honest ones do not", () => {
-    for (const date of dates(FAIR_READS_FROM, 365)) {
+    for (const date of dates(NEW_RULES_FROM, 365)) {
       const boss = bossForDate(date);
       const lies = encounter(date).filter((s) => s.feint || s.stall).length;
       const veil = planDay(dailySeed(date), boss).omen.id === "thinVeil";
@@ -61,7 +61,7 @@ describe("omens tell the truth", () => {
         if (!veil) expect(lies).toBe(0);
       }
     }
-    const veiled = dates(FAIR_READS_FROM, 730).filter(
+    const veiled = dates(NEW_RULES_FROM, 730).filter(
       (d) => [1, 2].includes(bossForDate(d).weekday) && planDay(dailySeed(d), bossForDate(d)).omen.id === "thinVeil",
     );
     const lying = veiled.filter((d) => encounter(d).some((s) => s.feint || s.stall));

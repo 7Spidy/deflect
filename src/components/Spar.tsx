@@ -6,6 +6,7 @@ import type { Boss } from "@/game/bosses";
 import { rulesInBrief } from "@/game/copy";
 import { Engine } from "@/game/engine";
 import { newCourse, SPAR_DEMOS, SPAR_GOAL, SPAR_GOOD, sparNote, sparStep, sparStrike, type Lesson } from "@/game/spar";
+import { shapeFor } from "@/game/shape";
 import { emptyStagger } from "@/game/stagger";
 import { guardBack } from "./guardBack";
 import { bindTaps } from "./tapSurface";
@@ -165,7 +166,7 @@ export default function Spar({
               {good >= SPAR_GOAL ? "You have it" : "That is the idea"}
             </h2>
             <ul className="flex flex-col gap-4 text-xl leading-snug text-bone">
-              {rulesInBrief().map((line) => (
+              {rulesInBrief(shapeFor(seed)).map((line) => (
                 <li key={line} className="text-balance">
                   {line}
                 </li>

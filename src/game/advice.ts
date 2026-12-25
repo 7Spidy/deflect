@@ -1,8 +1,9 @@
 import type { Boss } from "./bosses";
-import { RAISE_MS, roundOf, STRIKES_PER_ROUND } from "./config";
+import { RAISE_MS } from "./config";
 import { generateEncounter, impactOffsetMs, type Strike } from "./generator";
-import { MOVES, planDay } from "./moves";
+import { MOVES, moveFor, planDay } from "./moves";
 import { runScore, type StrikeResult } from "./scoring";
+import { roundOf, shapeFor } from "./shape";
 
 /**
  * The one thing that would have helped most, in a sentence. Each habit is
@@ -42,6 +43,8 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times
 
 export function readRun(results: readonly StrikeResult[], seed: string, boss: Boss): Reading | null {
   if (results.length === 0) return null;
+  const shape = shapeFor(seed);
+  const { perRound } = shape;
   const day = planDay(seed, boss);
   const strikes = generateEncounter(seed, boss, [], day);
   const lost = (list: readonly StrikeResult[]) => list.reduce((s, r) => s + 100 - r.score, 0);
@@ -62,12 +65,12 @@ export function readRun(results: readonly StrikeResult[], seed: string, boss: Bo
   });
 
   const rounds: RoundLine[] = [];
-  for (let i = 0; i < results.length; i += STRIKES_PER_ROUND) {
-    const r = roundOf(i);
+  for (let i = 0; i < results.length; i += perRound) {
+    const r = roundOf(i, shape);
     rounds.push({
       round: r + 1,
-      move: MOVES[day.moves[r]].name,
-      avg: runScore(results.slice(i, i + STRIKES_PER_ROUND)),
+      move: moveFor(day.moves[r], perRound).name,
+      avg: runScore(results.slice(i, i + perRound)),
     });
   }
   const best = rounds.reduce((a, b) => (b.avg > a.avg ? b : a));
@@ -101,8 +104,9 @@ export function readRun(results: readonly StrikeResult[], seed: string, boss: Bo
   let advice = line;
   if (score >= 95) advice = "Nothing to correct. Do it again tomorrow.";
   else if (cost < 60) {
-    const move = Object.values(MOVES).find((m) => m.name === worst.move);
-    advice = `${worst.move} cost you most: ${move?.hint ?? "watch its rhythm"}.`;
+    const id = Object.values(MOVES).find((m) => m.name === worst.move)?.id;
+    const move = id && moveFor(id, perRound);
+    advice = `${worst.move} cost you most: ${move ? move.hint : "watch its rhythm"}.`;
   }
   return { advice, best, worst };
 }

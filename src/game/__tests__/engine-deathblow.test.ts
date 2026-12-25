@@ -18,9 +18,9 @@ vi.mock("../scene", () => ({
   },
 }));
 
+import { FIRST_SHAPE } from "../shape";
 import { Engine } from "../engine";
 import { BOSSES } from "../bosses";
-import { STRIKES_PER_RUN } from "../config";
 import {
   DEATHBLOW_BEAT_MS,
   DEATHBLOW_LATE_MS,
@@ -86,7 +86,7 @@ function setup() {
     canvas: canvas as unknown as HTMLCanvasElement,
     boss: BOSSES[0],
     seed: "t",
-    startIndex: STRIKES_PER_RUN,
+    startIndex: FIRST_SHAPE.total,
     attempts: [],
     stagger: { value: 100, brokeAt: 5 },
     deathblow: null,

@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { GameAudio } from "@/game/audio";
 import type { Boss } from "@/game/bosses";
-import { isPhaseShift, ROUNDS_PER_RUN, STRIKES_PER_ROUND } from "@/game/config";
+import { isPhaseShift, ROUNDS_PER_RUN } from "@/game/config";
 import { deathblowBeat } from "@/game/copy";
 import { Engine, type HoldReason } from "@/game/engine";
-import { MOVES, planDay } from "@/game/moves";
+import { moveFor, planDay } from "@/game/moves";
 import { runScore, type StrikeResult } from "@/game/scoring";
-import { staggerTrack, type DeathblowResult, type StaggerState } from "@/game/stagger";
+import { shapeFor } from "@/game/shape";
+import { STAGGER_MARK, staggerTrack, type DeathblowResult, type StaggerState } from "@/game/stagger";
 import LeaveDialog from "./LeaveDialog";
 import RoundBar from "./RoundBar";
 import StaggerBar from "./StaggerBar";
@@ -53,7 +54,18 @@ interface Banner {
   avg: number;
   /** The next round's move and its rhythm: the guardian's telegraph. */
   next: { name: string; hint: string } | null;
+  /** What the last round is for, or how it ended. */
+  stakes: string | null;
   leaving: boolean;
+}
+
+/** The one thing the end of the fight turns on, said when it matters. */
+function stakesFor(finale: boolean, roundsLeft: number, meter: StaggerState): string | null {
+  if (!finale || roundsLeft > 1) return null;
+  if (roundsLeft === 1) {
+    return meter.value >= STAGGER_MARK ? "It is faltering. Hold it there and strike last." : "Push it past the mark and you strike last.";
+  }
+  return meter.brokeAt === null ? "It keeps its feet." : null;
 }
 
 /** Shown while the guardian turns into its second phase. */
@@ -111,9 +123,10 @@ export default function Encounter(props: EncounterProps) {
   const [voided, setVoided] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [phaseCard, setPhaseCard] = useState<PhaseCard | null>(null);
-  const [stagger, setStagger] = useState<StaggerState>(() => staggerTrack(props.initialResults));
+  const [stagger, setStagger] = useState<StaggerState>(() => staggerTrack(props.initialResults, shapeFor(props.seed)));
   const [deathblow, setDeathblow] = useState<DeathblowResult | null>(props.initialDeathblow);
   const [staggered, setStaggered] = useState(false);
+  const shape = shapeFor(props.seed);
   const day = useMemo(() => planDay(props.seed, props.boss), [props.seed, props.boss]);
   const [dialogOpen, setDialogOpen] = useState(false);
   /** Why the fight is waiting for a tap, if it is. */
@@ -150,6 +163,8 @@ export default function Encounter(props: EncounterProps) {
     if (!surface || !canvas) return;
     const p = propsRef.current;
     const plan = planDay(p.seed, p.boss);
+    const fight = shapeFor(p.seed);
+    let meter = staggerTrack(p.initialResults, fight);
     const collected: StrikeResult[] = [...p.initialResults];
     let blow: DeathblowResult | null = p.initialDeathblow;
     let feedbackId = 0;
@@ -170,7 +185,7 @@ export default function Encounter(props: EncounterProps) {
       startIndex: p.initialResults.length,
       attempts: p.attempts,
       priorTrueStreak: trailingTrue(p.initialResults),
-      stagger: staggerTrack(p.initialResults),
+      stagger: meter,
       deathblow: p.initialDeathblow,
       slipSpent: p.slipSpent,
       reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -197,13 +212,14 @@ export default function Encounter(props: EncounterProps) {
         propsRef.current.onResult(index, result);
       },
       onRoundEnd: (round) => {
-        const from = round * STRIKES_PER_ROUND;
-        const mine = collected.slice(from, from + STRIKES_PER_ROUND);
+        const from = round * fight.perRound;
+        const mine = collected.slice(from, from + fight.perRound);
         const id = ++bannerId;
         const nextRound = round + 1;
-        const next = nextRound < ROUNDS_PER_RUN ? MOVES[plan.moves[nextRound]] : null;
+        const next = nextRound < ROUNDS_PER_RUN ? moveFor(plan.moves[nextRound], fight.perRound) : null;
+        const stakes = stakesFor(fight.finale, ROUNDS_PER_RUN - nextRound, meter);
         const shift = isPhaseShift(nextRound);
-        setBanner({ id, round: round + 1, avg: runScore(mine), next, leaving: false });
+        setBanner({ id, round: round + 1, avg: runScore(mine), next, stakes, leaving: false });
         later(() => setBanner((b) => (b && b.id === id ? { ...b, leaving: true } : b)), shift ? 1700 : 2100);
         if (shift) {
           // The guardian turns (see PHASE_PEAK in arena.ts): its line takes the banner's place.
@@ -223,7 +239,10 @@ export default function Encounter(props: EncounterProps) {
         heldRef.current = true;
         setHeld(reason);
       },
-      onStagger: (st) => setStagger(st),
+      onStagger: (st) => {
+        meter = st;
+        setStagger(st);
+      },
       onDeathblowStart: () => {
         setIntro(false);
         setVoided(false);
@@ -365,7 +384,7 @@ export default function Encounter(props: EncounterProps) {
       : phaseCard
         ? `Phase two. ${phaseCard.line}`
         : banner
-          ? `Round ${banner.round} of ${ROUNDS_PER_RUN}, average ${banner.avg}.${banner.next ? ` Next, ${banner.next.name}: ${banner.next.hint}.` : ""}`
+          ? `Round ${banner.round} of ${ROUNDS_PER_RUN}, average ${banner.avg}.${banner.next ? ` Next, ${banner.next.name}: ${banner.next.hint}.` : ""}${banner.stakes ? ` ${banner.stakes}` : ""}`
           : voided
             ? "That strike is void and will come again, changed."
             : feedback
@@ -383,8 +402,8 @@ export default function Encounter(props: EncounterProps) {
         </div>
 
         <div className="hud-scrim pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-14 pt-[max(env(safe-area-inset-top),0.9rem)] pb-10">
-          <RoundBar boss={boss} practice={mode === "practice"} results={results} active={active} />
-          <StaggerBar state={stagger} deathblow={deathblow} />
+          <RoundBar shape={shape} boss={boss} practice={mode === "practice"} results={results} active={active} />
+          <StaggerBar shape={shape} state={stagger} deathblow={deathblow} />
           {intro && (
             <p className="fade-in mt-1 text-center text-lg leading-snug text-ash [text-shadow:0_1px_8px_rgba(0,0,0,0.9)]">
               <span className="font-display tracking-[0.14em] text-gold uppercase">{day.omen.name}</span>
@@ -430,6 +449,7 @@ export default function Encounter(props: EncounterProps) {
                 <p className="text-lg leading-snug text-bone/85 italic">{banner.next.hint}</p>
               </div>
             )}
+            {banner.stakes && <p className="fade-in mt-3 px-6 text-xl leading-snug text-balance text-ember">{banner.stakes}</p>}
           </div>
         )}
 

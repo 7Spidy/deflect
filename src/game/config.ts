@@ -10,15 +10,8 @@ export const GAME_NAME_PARTS = ["Dflect", "Everywhere"] as const;
 /** Local date of puzzle #1 (YYYY-MM-DD). */
 export const LAUNCH_DATE = "2026-11-10";
 
-/**
- * Run structure. A run is ROUNDS_PER_RUN rounds of STRIKES_PER_ROUND strikes.
- * Everything keys off these two numbers; nothing else hardcodes a count.
- */
+/** Every fight has this many rounds. Strikes per round and pacing are in shape.ts. */
 export const ROUNDS_PER_RUN = 10;
-export const STRIKES_PER_ROUND = 3;
-export const STRIKES_PER_RUN = ROUNDS_PER_RUN * STRIKES_PER_ROUND;
-export const roundOf = (i: number) => Math.floor(i / STRIKES_PER_ROUND);
-export const isRoundEnd = (i: number) => (i + 1) % STRIKES_PER_ROUND === 0;
 
 /** Strike phase timings (ms). */
 export const RAISE_MS = 500;
@@ -26,12 +19,8 @@ export const RAISE_MS = 500;
 export const INTRO_MS = 3000;
 /** Pause after the final strike before the results screen. */
 export const OUTRO_MS = 2000;
-/** Minimum recovery after impact. */
+/** Pause between warm-up strikes, and before a held fight goes on. */
 export const GAP_MS = 1500;
-/** Strike start to next strike start, floor. Guarantees the run length. */
-export const MIN_CYCLE_MS = 3600;
-/** Extra beat after the last strike of a round (not after the final one). */
-export const ROUND_BREAK_MS = 1200;
 /** A run must never be shorter than this (see pacing.ts). */
 export const TARGET_RUN_MS = 120_000;
 

@@ -14,9 +14,10 @@ vi.mock("../scene", () => ({
 }));
 
 import { bossForWeekday } from "../bosses";
-import { IDLE_STRIKES, RAISE_MS, STRIKES_PER_RUN } from "../config";
+import { IDLE_STRIKES, RAISE_MS, TARGET_RUN_MS } from "../config";
 import { Engine, type EngineOptions, type HoldReason } from "../engine";
 import { generateEncounter, impactOffsetMs } from "../generator";
+import { FULL_SHAPE } from "../shape";
 import { runScore, type StrikeResult } from "../scoring";
 import { newCourse, SPAR_DEMOS, SPAR_GOAL, sparStep, sparStrike } from "../spar";
 import { emptyStagger, type DeathblowResult } from "../stagger";
@@ -184,9 +185,11 @@ describe("holding the fight", () => {
 });
 
 describe("whole runs", () => {
-  it("perfect timing scores 100 at any frame rate, and lands the Deathblow", () => {
+  it("perfect timing scores 100 at any frame rate, and ends on the Deathblow", () => {
     for (const frame of [7, 16, 33, 90]) {
-      const r = rig();
+      const began = clock;
+      const resolvedWhenBlowBegan: number[] = [];
+      const r: Rig = rig({ onDeathblowStart: () => resolvedWhenBlowBegan.push(r.results.length) });
       let due = 0;
       let beat = 0;
       while (!r.done && clock < 1_000_000) {
@@ -205,9 +208,11 @@ describe("whole runs", () => {
         }
         step(frame);
       }
-      expect(r.results).toHaveLength(STRIKES_PER_RUN);
+      expect(r.results).toHaveLength(FULL_SHAPE.total);
       expect(runScore(r.results)).toBe(100);
       expect(r.blow?.landed).toBe(true);
+      expect(resolvedWhenBlowBegan).toEqual([FULL_SHAPE.total]);
+      expect(clock - began).toBeGreaterThanOrEqual(TARGET_RUN_MS);
     }
   });
 });

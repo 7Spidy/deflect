@@ -1,17 +1,18 @@
 import { seededRng } from "./prng";
 
 /**
- * Timing rules that arrived after launch. A date that people may already have
- * played must never change under them, so new rules switch on by date.
+ * Rules that arrived after launch. A date that people may already have played
+ * must never change under them, so new rules switch on by date: NEW_RULES_FROM.
+ * Practice follows the date it is played on, so it always teaches today's fight.
  *
- * Fair reads (from FAIR_READS_FROM, and in practice):
+ * The longer fight with the Deathblow at its end is in shape.ts. Fair reads:
  *  - No swing is shorter than READ_SWING_MS. A blade that crosses the screen in
  *    170 ms is over before anyone can react to it, so hitting it was a guess.
  *  - After a stall lets go, at least STALL_TAIL_MS of travel is left.
  *  - The hang is one length for the whole night (give or take HANG_JITTER_MS),
  *    so the first one teaches the rest. It still changes from day to day.
  */
-export const FAIR_READS_FROM = "2027-01-01";
+export const NEW_RULES_FROM = "2027-01-01";
 export const READ_SWING_MS = 260;
 /** A floored range keeps at least this much spread, so the arm still varies. */
 export const READ_SPREAD_MS = 40;
@@ -24,18 +25,18 @@ export const HANG_JITTER_MS = 12;
  */
 export const HONEST_LIE_CHANCE = 0.22;
 
-const DATED = /^deflect:(\d{4}-\d{2}-\d{2})$/;
+const DATED = /^(?:deflect|practice):(\d{4}-\d{2}-\d{2})(?=:|$)/;
 
-/** True when this seed plays by the fair-read rules. */
-export function hasFairReads(seed: string): boolean {
+/** True when this seed plays by the new rules. A practice seed with no date does. */
+export function hasNewRules(seed: string): boolean {
   const m = DATED.exec(seed);
-  if (m) return m[1] >= FAIR_READS_FROM;
+  if (m) return m[1] >= NEW_RULES_FROM;
   return seed.startsWith("practice:");
 }
 
 /** Tonight's hang, or null under the original rules (a fresh length per stall). */
 export function hangFor(seed: string, bossId: string): number | null {
-  if (!hasFairReads(seed)) return null;
+  if (!hasNewRules(seed)) return null;
   const roll = seededRng(`${seed}|${bossId}|hang`)();
   return Math.round(HANG_RANGE_MS[0] + (HANG_RANGE_MS[1] - HANG_RANGE_MS[0]) * roll);
 }
