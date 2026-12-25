@@ -99,6 +99,9 @@ describe("rhythm inside a round", () => {
       const day = planDay(dailySeed(date), bossForDate(date));
       expect(day.moves).toHaveLength(ROUNDS_PER_RUN);
       expect(day.moves[0]).toBe("measured");
+      day.moves.forEach((m, r) => r > 0 && expect(m, `${date} round ${r + 1}`).not.toBe(day.moves[r - 1]));
+      expect(day.moves.filter((m) => m === day.signature).length).toBeGreaterThanOrEqual(2);
+      expect(new Set(day.moves).size).toBeGreaterThanOrEqual(3);
     }
   });
   it("no strike is over before it can be read", () => {
