@@ -378,7 +378,9 @@ export default function Encounter(props: EncounterProps) {
         <p className="sr-only" role="status" aria-live="polite">
           {spoken}
         </p>
-        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />
+        <div className="stage-edges absolute inset-0">
+          <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
+        </div>
 
         <div className="hud-scrim pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-14 pt-[max(env(safe-area-inset-top),0.9rem)] pb-10">
           <RoundBar boss={boss} practice={mode === "practice"} results={results} active={active} />

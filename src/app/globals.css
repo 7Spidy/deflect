@@ -208,6 +208,17 @@ body {
   background: linear-gradient(180deg, rgba(6, 5, 8, 0) 0%, rgba(6, 5, 8, 0.8) 26%, rgba(6, 5, 8, 0.8) 74%, rgba(6, 5, 8, 0) 100%);
 }
 
+/* Where the screen is wider than the fight, its edges melt into the dark. */
+@media (min-aspect-ratio: 101/200) {
+  .stage-edges::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(90deg, #060508 0%, rgba(6, 5, 8, 0) 9%, rgba(6, 5, 8, 0) 91%, #060508 100%);
+  }
+}
+
 /* The encounter surface: one thumb, nothing else may react. */
 .game-surface {
   touch-action: none;

@@ -323,9 +323,9 @@ export default function Game() {
 
       {screen === "title" && (
         <main className="relative z-[1] mx-auto flex min-h-dvh w-full max-w-[32rem] flex-col px-5 pt-[max(env(safe-area-inset-top),1.5rem)]">
-          <div className="rise-in flex flex-1 flex-col items-center justify-center gap-9 text-center">
+          <div className="rise-in flex flex-1 flex-col items-center justify-center gap-[clamp(1rem,4dvh,2.25rem)] text-center">
             <Logo />
-            <p className="-mt-3 text-xl text-ash italic">{tagline()}</p>
+            <p className="-mt-3 text-xl text-balance text-ash italic [@media(max-height:620px)]:hidden">{tagline()}</p>
 
             <section aria-label="Today's foe" className="relative isolate flex flex-col items-center gap-1">
               {boot.boss.art && (
@@ -346,7 +346,7 @@ export default function Game() {
               <h2 className="font-display text-3xl font-bold tracking-[0.1em] text-bone uppercase">
                 {boot.boss.name}
               </h2>
-              <p className="text-xl text-ash italic">{boot.boss.epitaph}</p>
+              <p className="text-xl text-balance text-ash italic">{boot.boss.epitaph}</p>
               <TodayCard boss={boot.boss} date={boot.date} />
             </section>
 
