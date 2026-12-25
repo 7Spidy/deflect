@@ -465,6 +465,9 @@ export class AdaptiveQuality {
 /* Browser side: image loading and the portrait renderer               */
 /* ------------------------------------------------------------------ */
 
+/** How long a blow keeps the whole portrait redrawn every frame. */
+const REACT_MS = 700;
+
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
 
 /** Load a guardian image once. Resolves null on any failure (silhouette fallback). */
@@ -581,6 +584,8 @@ export class LivingPortrait {
   private off: HTMLCanvasElement | null = null;
   private offCtx: CanvasRenderingContext2D | null = null;
   private grainPattern: CanvasPattern | null = null;
+  /** Which half of the body the next calm frame redraws. */
+  private lower = false;
 
   private quality = new AdaptiveQuality();
   private blinks: BlinkClock;
@@ -752,6 +757,9 @@ export class LivingPortrait {
     const ow = Math.max(2, Math.round(rect.w * ratio));
     const oh = Math.max(2, Math.round(rect.h * ratio));
     let off = this.off;
+    // It breathes over seconds, so a calm frame redraws only half the body, top and
+    // bottom in turn. When it reacts to a blow every frame gets all of it.
+    let whole = now - this.kickAt < REACT_MS;
     if (!off || off.width !== ow || off.height !== oh) {
       off = document.createElement("canvas");
       off.width = ow;
@@ -759,14 +767,26 @@ export class LivingPortrait {
       this.off = off;
       this.offCtx = off.getContext("2d");
       this.grainPattern = null;
+      whole = true;
     }
     const og = this.offCtx;
     if (!og) return;
     og.globalCompositeOperation = "source-over";
     og.globalAlpha = 1;
     og.fillStyle = "#000";
-    og.fillRect(0, 0, ow, oh);
     og.imageSmoothingEnabled = true;
+    const mid = slices / 2;
+    const first = whole || !this.lower ? 0 : mid;
+    const last = whole || this.lower ? slices : mid;
+    this.lower = !this.lower;
+    // Rows this frame owns. The upper half keeps a pixel of overlap below it.
+    const top = first === 0 ? 0 : Math.round(oh / 2);
+    const bottom = last === slices ? oh : Math.round(oh / 2);
+    og.save();
+    og.beginPath();
+    og.rect(0, top, ow, bottom - top);
+    og.clip();
+    og.fillRect(0, top, ow, bottom - top);
 
     // Halves: one pass normally, two when the portrait is split (Twins).
     const split = this.motion.split;
@@ -781,7 +801,8 @@ export class LivingPortrait {
       const b = bodyAt(now, st, side);
       const sx = Math.round(u0 * this.artW);
       const sw = Math.max(1, Math.round(u1 * this.artW) - sx);
-      for (let i = 0; i < slices; i++) {
+      // One slice past the middle either way, since breath moves the seam.
+      for (let i = Math.max(0, first - 1); i < Math.min(slices, last + 1); i++) {
         const v0 = i / slices;
         const v1 = (i + 1) / slices;
         const sy = Math.round(v0 * this.artH);
@@ -811,6 +832,7 @@ export class LivingPortrait {
       og.fillRect(0, 0, ow + 256, oh + 256);
       og.restore();
     }
+    og.restore();
 
     // Candle-flicker feel: 0.93..1.0 on a 6 s sine plus a little noise.
     const flick =

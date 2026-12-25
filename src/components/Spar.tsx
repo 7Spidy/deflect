@@ -183,7 +183,7 @@ export default function Spar({
               )}
               {!blow && lesson === "lie" && (
                 <>
-                  This one lies first. Wait until the edge <span className="text-gold-bright">flashes</span>.
+                  This one lies first. The edge <span className="text-gold-bright">flashes</span> when it is real.
                 </>
               )}
             </p>
