@@ -1,3 +1,4 @@
+import { drawnBy, type Lie } from "./advice";
 import type { GameAudio } from "./audio";
 import type { Boss } from "./bosses";
 import {
@@ -67,7 +68,8 @@ export interface EngineOptions {
   reducedMotion: boolean;
   audio: GameAudio;
   onStrikeStart: (index: number) => void;
-  onResult: (index: number, result: StrikeResult) => void;
+  /** `lie` is set when the tap answered a false start instead of the blow. */
+  onResult: (index: number, result: StrikeResult, lie?: Lie) => void;
   /** The strike just called unanswered was answered after all, far too late. Still worth nothing. */
   onLate?: (index: number, result: StrikeResult) => void;
   /** The last strike of a round resolved. */
@@ -255,6 +257,7 @@ export class Engine {
       this.motif(roundOf(this.index, this.shape), INTRO_MS / 1000 - 1.25);
     }
     document.addEventListener("visibilitychange", this.onVisibility);
+    window.addEventListener?.("blur", this.onBlur);
     this.raf = requestAnimationFrame(this.frame);
   }
 
@@ -262,6 +265,7 @@ export class Engine {
     this.destroyed = true;
     cancelAnimationFrame(this.raf);
     document.removeEventListener("visibilitychange", this.onVisibility);
+    window.removeEventListener?.("blur", this.onBlur);
     this.scene.destroy();
   }
 
@@ -400,8 +404,11 @@ export class Engine {
         return;
       }
       this.dbTapped = t;
-      // Resolve on the mark (or now, if the tap was late), like a strike.
-      if (t >= this.dbMark) this.resolveDeathblow(now);
+      // Resolve on the mark (or now, if the tap was late), like a strike. A tap too
+      // early to land is answered at once: there is nothing left to wait for.
+      const wasted = this.dbMark - t > DEATHBLOW_WINDOW_MS;
+      if (wasted) this.o.audio.hush();
+      if (wasted || t >= this.dbMark) this.resolveDeathblow(now);
       return;
     }
     if ((this.mode === "gap" || this.mode === "outro") && this.unanswered) {
@@ -438,8 +445,6 @@ export class Engine {
     }
     this.idle = 0;
     const offset = t - this.impactAt;
-    // Past the window the strike is already a miss; the frame loop records it.
-    if (offset > MISS_WINDOW_MS) return;
     this.lastOffset = offset;
     this.locked = makeResult(offset);
 
@@ -456,7 +461,7 @@ export class Engine {
       this.vibrate(6);
     }
 
-    this.o.onResult(this.index, this.locked);
+    this.o.onResult(this.index, this.locked, drawnBy(this.strike, offset));
     // Late taps land on a blade that is already on the line: resolve now.
     // Early taps resolve on the impact frame, when the blade arrives.
     if (t >= this.impactAt) this.resolveFx(now);
@@ -772,6 +777,16 @@ export class Engine {
     // With the last blow already struck there is nothing to wait for.
     else if (this.o.onHeld && this.mode !== "outro") this.o.onHeld("hidden");
     else this.resume("hidden");
+  };
+
+  /**
+   * Something took the taps away and left the page in sight: a call banner, the
+   * notification shade, another window. Wait for a tap, like after a hidden tab.
+   */
+  private onBlur = (): void => {
+    if (!this.o.onHeld || this.mode === "outro" || this.mode === "done") return;
+    this.pause("hidden");
+    this.o.onHeld("hidden");
   };
 
   /** How far ahead of the clock to draw, so the blade is seen where it is. */

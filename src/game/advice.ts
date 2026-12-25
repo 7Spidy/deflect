@@ -27,7 +27,10 @@ export interface Reading {
 /** Taps this soon after a false start began (reaction time included) were drawn by it. */
 const DRAWN_MS: readonly [number, number] = [90, 560];
 
-function drawnBy(s: Strike | undefined, offset: number): "feint" | "stall" | null {
+export type Lie = "feint" | "stall" | null;
+
+/** What drew this tap, if it was a lie. */
+export function drawnBy(s: Strike | undefined, offset: number): Lie {
   if (!s) return null;
   const at = impactOffsetMs(s) + offset - RAISE_MS;
   if (s.feint && at >= s.feint.atMs + DRAWN_MS[0] && at <= s.feint.atMs + DRAWN_MS[1] && at < s.holdMs) return "feint";

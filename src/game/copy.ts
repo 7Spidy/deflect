@@ -41,7 +41,7 @@ export const rulesInBrief = (shape: RunShape): string[] => [
 export const whatChanged = (shape: RunShape): string[] => [
   `${capitalize(numberWord(shape.perRound))} strikes a round, and they come faster on each other.`,
   "The Deathblow is the last thing that happens. End past the mark on its stagger bar to earn it.",
-  "The last round weighs most.",
+  "The last round moves that bar the most.",
 ];
 
 /** Metadata and Open Graph description. */

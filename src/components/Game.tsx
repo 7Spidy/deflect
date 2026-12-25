@@ -179,6 +179,8 @@ export default function Game() {
     };
   }, [stale, wake]);
 
+  /** The records as they stood before today was counted, for as long as this page is open. */
+  const uncountedRef = useRef<{ date: string; stats: Stats } | null>(null);
   const updateDaily = useCallback((fn: (rec: DailyRecord) => DailyRecord) => {
     if (!dailyRef.current) return;
     const next = fn(dailyRef.current);
@@ -321,7 +323,12 @@ export default function Game() {
     const rec = dailyRef.current;
     // The debug overlay shows every impact coming, so such a run is not a record.
     if (rec?.done && boot && !boot.debug) {
-      const next = applyRun(loadStats(), boot.date, rec.results, rec.deathblow?.landed === true);
+      // A tap that only reached us late can still better a day already counted: count it afresh.
+      const saved = loadStats();
+      const again = saved.lastCompleted === boot.date && uncountedRef.current?.date === boot.date;
+      const base = again && uncountedRef.current ? uncountedRef.current.stats : saved;
+      if (saved.lastCompleted !== boot.date) uncountedRef.current = { date: boot.date, stats: saved };
+      const next = applyRun(base, boot.date, rec.results, rec.deathblow?.landed === true);
       saveStats(next);
       setStats(next);
     }

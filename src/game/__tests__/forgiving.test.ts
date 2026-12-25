@@ -128,6 +128,31 @@ describe("a tap that comes far too late", () => {
     s.engine.tap(impact(s) + 400);
     expect(s.got.late).toEqual([{ offset: 400, score: 0 }]);
   });
+  it("is told so even when it beats the frame that would have called it unanswered", () => {
+    const r = rig();
+    until(() => r.got.index === 0 && clock >= impact(r) + MISS_WINDOW_MS - 8);
+    clock += 13;
+    r.engine.tap(clock);
+    const offset = clock - impact(r);
+    expect(offset).toBeGreaterThan(MISS_WINDOW_MS);
+    expect(r.got.results).toEqual([{ offset, score: 0 }]);
+  });
+  it("too early for a Deathblow with no slip left is answered at once", () => {
+    const blows: unknown[] = [];
+    const starts = vi.fn();
+    const r = rig({
+      startIndex: FULL_SHAPE.total,
+      stagger: { value: 80, brokeAt: FULL_SHAPE.total - 1 },
+      slipSpent: true,
+      onDeathblowStart: starts,
+      onDeathblow: (b) => blows.push(b),
+    });
+    until(() => starts.mock.calls.length === 1);
+    const at = clock;
+    until(() => clock > at + 900);
+    r.engine.tap(clock);
+    expect(blows).toMatchObject([{ landed: false }]);
+  });
   it("cannot reach into the next strike", () => {
     expect(LATE_ANSWER_MS).toBeLessThan(MISS_WINDOW_MS + FULL_SHAPE.gapMs);
   });
@@ -211,6 +236,19 @@ describe("stepping out from under a blade", () => {
       }
       expect(plan.filter(Boolean).length - faced).toBeLessThanOrEqual(FREE_VOIDS);
     }
+  });
+});
+
+describe("a banner that takes the taps away", () => {
+  it("holds the fight like a hidden tab, until a tap", () => {
+    let blur = () => {};
+    vi.stubGlobal("window", { devicePixelRatio: 1, addEventListener: (_: string, f: () => void) => (blur = f), removeEventListener() {} });
+    const r = rig();
+    until(() => clock > r.got.began + 600 && r.got.index === 0);
+    blur();
+    expect([r.got.held, r.got.voids, r.engine.paused]).toEqual([1, 1, true]);
+    r.engine.resume("hidden");
+    until(() => r.got.results.length === 1);
   });
 });
 

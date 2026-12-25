@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Lie } from "@/game/advice";
 import type { GameAudio } from "@/game/audio";
 import type { Boss } from "@/game/bosses";
 import { FREE_VOIDS, isPhaseShift, ROUNDS_PER_RUN } from "@/game/config";
@@ -69,7 +70,7 @@ function stakesFor(finale: boolean, roundsLeft: number, meter: StaggerState, lea
   // The bar has just dropped for the first time. Unexplained, that looks like a fault.
   if (learning && roundsLeft === ROUNDS_PER_RUN - 1) return "It catches its breath: half its stagger is gone.";
   if (roundsLeft > 1) return null;
-  if (roundsLeft === 1) return "The last round weighs most. Push it past the mark and you strike last.";
+  if (roundsLeft === 1) return "The last round moves its stagger most. End past the mark and you strike last.";
   return meter.brokeAt === null ? "It keeps its feet." : null;
 }
 
@@ -90,7 +91,7 @@ function trailingTrue(results: readonly StrikeResult[]): number {
   return n;
 }
 
-function feedbackFor(result: StrikeResult, id: number, streak: number): Feedback {
+function feedbackFor(result: StrikeResult, id: number, streak: number, lie: Lie = null): Feedback {
   const { offset, score } = result;
   if (offset === null) {
     return { id, title: "Unanswered", detail: "No tap", tone: "text-blood" };
@@ -108,7 +109,7 @@ function feedbackFor(result: StrikeResult, id: number, streak: number): Feedback
   if (score >= 75) return { id, title: "Clean", detail, tone: "text-moss" };
   if (score >= 40) return { id, title: "Glancing", detail, tone: "text-ember" };
   if (score > 0) return { id, title: "Grazed", detail, tone: "text-ash" };
-  return { id, title: offset < 0 ? "Too early" : "Too late", detail, tone: "text-blood" };
+  return { id, title: lie === "feint" ? "A false start" : lie === "stall" ? "It still hung" : offset < 0 ? "Too early" : "Too late", detail, tone: "text-blood" };
 }
 
 export default function Encounter(props: EncounterProps) {
@@ -240,11 +241,11 @@ export default function Encounter(props: EncounterProps) {
         }, 400);
         propsRef.current.onStrikeStart(index);
       },
-      onResult: (index, result) => {
+      onResult: (index, result, lie) => {
         collected[index] = result;
         setResults([...collected]);
         setActive(null);
-        setFeedback(feedbackFor(result, ++feedbackId, trailingTrue(collected.slice(0, index + 1))));
+        setFeedback(feedbackFor(result, ++feedbackId, trailingTrue(collected.slice(0, index + 1)), lie));
         propsRef.current.onResult(index, result);
         // Holding the fight closed this blow: it had landed already, or the free steps back are gone.
         if (dialogOpenRef.current && result.offset === null) paidRef.current = landedRef.current ? "landed" : "counted";
