@@ -645,6 +645,11 @@ export class Scene {
     return { x: l.cx - iw / 2, y: anchor - eyeY * ih + art.offsetY * l.h, w: iw, h: ih };
   }
 
+  /** How many steps the portrait has had to cut its own drawing. 0 on a fast phone. */
+  get strain(): number {
+    return this.portrait?.qualityLevel ?? 0;
+  }
+
   draw(ctx: CanvasRenderingContext2D, l: Layout, s: FrameState): void {
     const { w, h, cx } = l;
     const c = this.ensureCache(ctx, l);

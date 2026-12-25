@@ -37,6 +37,9 @@ import {
   type StaggerState,
 } from "./stagger";
 
+/** Pixel ratio ceiling by how hard the phone is struggling (see AdaptiveQuality). */
+const PIXELS = [2, 2, 1.5, 1.25] as const;
+
 /** From the last blow to the first beat of the Deathblow that ends the fight. */
 const FINALE_BREATH_MS = 1700;
 /** A Deathblow that ends the fight fells the guardian: it stands a moment, then goes to embers. */
@@ -161,6 +164,8 @@ export class Engine {
   private pad: number;
   private layout: Layout = computeLayout(1, 2);
   private dpr = 1;
+  /** How far the picture has been coarsened for a slow phone (index into PIXELS). */
+  private coarse = 0;
   private raf = 0;
   private destroyed = false;
 
@@ -258,7 +263,7 @@ export class Engine {
   resize(): void {
     const { canvas } = this.o;
     const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, PIXELS[this.coarse]);
     this.dpr = dpr;
     const w = Math.max(1, Math.round(rect.width));
     const h = Math.max(1, Math.round(rect.height));
@@ -757,6 +762,13 @@ export class Engine {
     } else if (this.mode === "outro" && now >= this.nextAt) {
       this.mode = "done";
       this.o.onComplete();
+    }
+
+    // A slow phone gets fewer pixels, changed over only while no blade is up.
+    const strain = Math.min(PIXELS.length - 1, this.scene.strain);
+    if (this.mode === "gap" && strain > this.coarse) {
+      this.coarse = strain;
+      if (PIXELS[strain] < this.dpr) this.resize();
     }
 
     if (this.mode === "strike" && this.strike) {
