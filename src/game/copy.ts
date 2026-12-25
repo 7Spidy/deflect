@@ -37,6 +37,13 @@ export const rulesInBrief = (shape: RunShape): string[] => [
     : `Parry well and it staggers. Then strike on the ${deathblowBeat()}.`,
 ];
 
+/** For players who learned the first fights: what is different now. */
+export const whatChanged = (shape: RunShape): string[] => [
+  `${capitalize(numberWord(shape.perRound))} strikes a round, and they come faster on each other.`,
+  "The Deathblow is the last thing that happens. End past the mark on its stagger bar to earn it.",
+  "The last round weighs most.",
+];
+
 /** Metadata and Open Graph description. */
 export const pitch = (): string =>
   `One foe. ${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()}. Tap at the instant of impact. ` +

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { readRun } from "@/game/advice";
 import type { Boss } from "@/game/bosses";
 import { MISS_WINDOW_MS } from "@/game/config";
-import { addDays, bossForDate, msUntilNextLocalDay, toDateString } from "@/game/daily";
+import { addDays, bossForDate, dailySeed, msUntilNextLocalDay, toDateString } from "@/game/daily";
 import { moveFor, planDay } from "@/game/moves";
 import {
   GRADE_TITLES,
@@ -146,6 +146,8 @@ function Countdown({ date }: { date: string }) {
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, []);
+  const next = bossForDate(addDays(date, 1));
+  const { omen } = planDay(dailySeed(addDays(date, 1)), next);
   if (!now) return <p className="text-lg text-ash">&nbsp;</p>;
   if (toDateString(now) !== date) {
     return (
@@ -155,11 +157,11 @@ function Countdown({ date }: { date: string }) {
     );
   }
   return (
-    <p className="text-lg text-ash">
-      <span className="text-bone">{bossForDate(addDays(date, 1)).name}</span> comes in{" "}
-      <span className="font-display text-xl text-bone tabular-nums">
-        {formatCountdown(msUntilNextLocalDay(now))}
-      </span>
+    <p className="text-lg leading-snug text-ash">
+      Next: <span className="text-bone">{next.name}</span> in{" "}
+      <span className="font-display text-xl text-bone tabular-nums">{formatCountdown(msUntilNextLocalDay(now))}</span>
+      <br />
+      {omen.name}. <span className="italic">{omen.line}</span>
     </p>
   );
 }
@@ -169,12 +171,14 @@ export default function Results(props: ResultsProps) {
   const score = runScore(results);
   const grade = gradeFor(score);
   const shape = shapeFor(seed);
-  const reading = readRun(results, seed, boss, props.attempts);
+  const blow = props.deathblow;
+  const reading = readRun(results, seed, boss, props.attempts, blow);
   const day = mode === "daily" ? planDay(seed, boss) : null;
   const streak = mode === "daily" && stats ? liveStreak(stats, date) : 0;
   const best = mode === "daily" && stats ? stats.bestScore : null;
+  // Counted already, so this run is `last` and the time before is `before`.
+  const lastTime = mode === "daily" && stats?.lastCompleted === date ? (stats.foes[boss.id]?.before ?? null) : null;
   const newBest = stats?.freshBest === true && best === score;
-  const blow = props.deathblow;
   const blowMs = blow?.offset === null || blow?.offset === undefined ? null : Math.round(Math.abs(blow.offset));
 
   return (
@@ -214,14 +218,19 @@ export default function Results(props: ResultsProps) {
         {reading && <p className="px-2 text-xl leading-snug text-balance text-bone">{reading.advice}</p>}
 
         {streak > 0 && (
-          <section aria-label="Records" className="flex justify-center divide-x divide-gold/30 border-y border-gold/25 py-2 text-lg text-ash">
-            <p className="px-5">
+          <section aria-label="Records" className="flex flex-wrap justify-center divide-x divide-gold/30 border-y border-gold/25 py-2 text-lg text-ash">
+            <p className="px-4">
               Streak <span className="font-display text-xl text-gold-bright tabular-nums">{streak}</span>
             </p>
             {best !== null && (
-              <p className="px-5">
+              <p className="px-4">
                 {newBest ? <span className="text-gold-bright">New best</span> : "Best"}{" "}
                 <span className="font-display text-xl text-bone tabular-nums">{best}</span>
+              </p>
+            )}
+            {lastTime !== null && (
+              <p className="px-4">
+                Last time <span className="font-display text-xl text-bone tabular-nums">{lastTime}</span>
               </p>
             )}
           </section>

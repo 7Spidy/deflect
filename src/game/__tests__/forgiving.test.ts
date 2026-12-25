@@ -97,6 +97,15 @@ describe("a tap that comes far too late", () => {
     r.engine.tap(at + 1);
     expect(r.got.late).toEqual([{ offset: 420, score: 0 }]);
   });
+  it("keeps its score if it was in time and only reached the game late", () => {
+    const meters: number[] = [];
+    const r = rig({ onStagger: (m) => meters.push(m.value), stagger: { value: 20, brokeAt: null }, startIndex: 4 });
+    until(() => r.got.results.length === 5);
+    expect(meters.at(-1)).toBe(8);
+    r.engine.tap(impact(r) + 100);
+    expect(r.got.late[0].score).toBe(75);
+    expect(meters.at(-1)).toBe(28);
+  });
   it("is somebody there: three in a row never ask whether anyone is", () => {
     const r = rig();
     for (let n = 1; n <= 5; n++) {
@@ -153,6 +162,23 @@ describe("stepping out from under a blade", () => {
   });
 });
 
+describe("holding the fight between rounds", () => {
+  it("gives the rest of the break back, so phase two never turns over a raised blade", () => {
+    const half = 5 * FULL_SHAPE.perRound;
+    let ended = 0;
+    const r = rig({ startIndex: half - 1, onRoundEnd: () => (ended = clock) });
+    until(() => ended > 0);
+    until(() => clock > ended + 400);
+    r.engine.pause();
+    clock += 9000;
+    r.engine.resume();
+    const back = clock;
+    until(() => r.got.index === half);
+    // 1.1 s of recovery, 1.6 s of break and 1.8 s for the turn, less what had passed.
+    expect(clock - back).toBeGreaterThan(4000);
+  });
+});
+
 describe("a fight that lost only its Deathblow", () => {
   const store = (rec: object) => {
     const map = new Map([["deflect:v2:daily:2027-01-04", JSON.stringify(rec)]]);
@@ -200,9 +226,11 @@ describe("the last round", () => {
 describe("the warm-up's lie", () => {
   it("is not passed by tapping at the flash", () => {
     const lie = { ...newCourse(), lesson: "lie" as const };
-    expect(sparStep(lie, 26).over).toBe(false);
+    expect(sparStep(lie, 26).lesson).toBe("lie");
     expect(sparNote(-230, 26, "lie")).toMatch(/Tap when it lands/);
-    expect(sparStep(lie, 60).over).toBe(true);
+    expect(sparStep(lie, 60).lesson).toBe("hang");
+    expect(sparStep({ ...lie, lesson: "hang" }, 60).over).toBe(true);
+    expect(sparNote(-340, 0, "hang")).toMatch(/moves again/);
   });
 });
 
@@ -224,12 +252,11 @@ describe("the climb from Monday to Sunday", () => {
       expect(mid("clear", 1) - mid("clear", 7), b.name).toBeGreaterThanOrEqual(15);
     }
   });
-  it("no omen follows itself in ten years", () => {
-    let last = "";
-    for (let i = 0; i < 3650; i++) {
-      const { id } = omenFor(dailySeed(addDays(NEW_RULES_FROM, i)));
-      expect(id).not.toBe(last);
-      last = id;
-    }
+  it("no omen follows itself in ten years, or falls on the same guardian two weeks running", () => {
+    const ids = Array.from({ length: 3650 }, (_, i) => omenFor(dailySeed(addDays(NEW_RULES_FROM, i))).id);
+    ids.forEach((id, i) => {
+      if (i > 0) expect(id).not.toBe(ids[i - 1]);
+      if (i > 6) expect(id).not.toBe(ids[i - 7]);
+    });
   });
 });

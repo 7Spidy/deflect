@@ -10,7 +10,7 @@ import { moveFor, planDay } from "@/game/moves";
 import { runScore, type StrikeResult } from "@/game/scoring";
 import { roundOf, shapeFor } from "@/game/shape";
 import { staggerTrack, type DeathblowResult, type StaggerState } from "@/game/stagger";
-import LeaveDialog from "./LeaveDialog";
+import LeaveDialog, { type BlowPaid } from "./LeaveDialog";
 import RoundBar from "./RoundBar";
 import StaggerBar from "./StaggerBar";
 import { guardBack } from "./guardBack";
@@ -125,8 +125,8 @@ export default function Encounter(props: EncounterProps) {
   /** A strike was taken back; the text says so. */
   const [voided, setVoided] = useState<string | null>(null);
   /** What pausing just did to the blow in flight, for the leave dialog. */
-  const [paid, setPaid] = useState<"void" | "last" | "counted" | null>(null);
-  const paidRef = useRef<"void" | "last" | "counted" | null>(null);
+  const [paid, setPaid] = useState<BlowPaid>(null);
+  const paidRef = useRef<BlowPaid>(null);
   const remindRef = useRef<() => void>(() => undefined);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [phaseCard, setPhaseCard] = useState<PhaseCard | null>(null);
@@ -182,24 +182,30 @@ export default function Encounter(props: EncounterProps) {
     let meter = staggerTrack(p.initialResults, fight);
     const collected: StrikeResult[] = [...p.initialResults];
     let tries = [...p.attempts];
+    let stepped = p.stepsBack;
     let blow: DeathblowResult | null = p.initialDeathblow;
     let feedbackId = 0;
     let bannerId = 0;
     const timers = new Set<number>();
-    const later = (fn: () => void, ms: number) => {
+    let cardTimer = 0;
+    const later = (fn: () => void, ms: number): number => {
       const id = window.setTimeout(() => {
         timers.delete(id);
         fn();
       }, ms);
       timers.add(id);
+      return id;
     };
 
     // Coming back at the top of a round: its telegraph was shown before the break, so show it again.
     remindRef.current = () => {
       const i = collected.length;
       if (i >= fight.total || i % fight.perRound !== 0) return;
-      const next = moveFor(plan.moves[roundOf(i, fight)], fight.perRound);
-      setBanner({ id: ++bannerId, done: null, next, stakes: null, leaving: false });
+      const round = roundOf(i, fight);
+      const next = moveFor(plan.moves[round], fight.perRound);
+      // Held as the guardian was turning: its line comes along, in place of the card.
+      const stakes = isPhaseShift(round) ? propsRef.current.boss.phaseTwo.line : null;
+      setBanner({ id: ++bannerId, done: null, next, stakes, leaving: false });
     };
 
     const engine = new Engine({
@@ -235,7 +241,8 @@ export default function Encounter(props: EncounterProps) {
         setActive(null);
         setFeedback(feedbackFor(result, ++feedbackId, trailingTrue(collected.slice(0, index + 1))));
         propsRef.current.onResult(index, result);
-        if (dialogOpenRef.current && result.offset === null) paidRef.current = "counted";
+        // Holding the fight closed this blow: either it had landed already, or the free steps back are gone.
+        if (dialogOpenRef.current && result.offset === null) paidRef.current = stepped >= FREE_VOIDS ? "counted" : "landed";
       },
       onLate: (index, result) => {
         collected[index] = result;
@@ -256,19 +263,26 @@ export default function Encounter(props: EncounterProps) {
         if (shift) {
           // The guardian turns (see PHASE_PEAK in arena.ts): its line takes the banner's place.
           const boss = propsRef.current.boss;
-          later(() => setPhaseCard({ id, line: boss.phaseTwo.line, rgb: boss.phaseTwo.eye, leaving: false }), 2500);
+          cardTimer = later(() => setPhaseCard({ id, line: boss.phaseTwo.line, rgb: boss.phaseTwo.eye, leaving: false }), 2500);
         }
       },
       onVoid: (index, attempts, stepsBack) => {
         const last = dialogOpenRef.current && stepsBack >= FREE_VOIDS;
         tries = attempts;
+        stepped = stepsBack;
         paidRef.current = last ? "last" : "void";
         setActive(null);
         setFeedback(null);
         setVoided(last ? "It will come again, changed. The next one you step out of counts." : "That strike is void and will come again, changed.");
         propsRef.current.onVoid(index, attempts, stepsBack);
       },
-      onPause: () => setStaggered(false),
+      onPause: () => {
+        setStaggered(false);
+        // A phase card still on its way must not arrive over the next blade.
+        window.clearTimeout(cardTimer);
+        timers.delete(cardTimer);
+        setPhaseCard(null);
+      },
       onHeld: (reason) => {
         setVoided(null);
         heldRef.current = true;

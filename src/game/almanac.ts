@@ -25,23 +25,30 @@ function shuffled<T>(cards: readonly T[], rng: () => number): T[] {
   return out;
 }
 
-/** The card that closes deck `n`: fixed by its number alone, so the next deck can look back. */
-function closing<T>(name: string, n: number, cards: readonly T[]): number {
-  return Math.floor(seededRng(`almanac|${name}|${n}|last`)() * cards.length);
-}
+/** Every deck so far, in order, for each kind of card. Filled as far as anyone has asked. */
+const dealtSoFar = new Map<string, unknown[]>();
 
-/** Card number `i` of an endless run of shuffled decks. No neighbours alike, across the seams too. */
-export function dealt<T>(name: string, i: number, cards: readonly T[]): T {
-  const size = cards.length;
-  const n = Math.floor(i / size);
-  const before = n > 0 ? cards[closing(name, n - 1, cards)] : null;
-  const last = closing(name, n, cards);
-  const rest = cards.filter((_, k) => k !== last);
-  const rng = seededRng(`almanac|${name}|${n}`);
-  let deck: T[] = [];
-  for (let tries = 0; tries < 200; tries++) {
-    deck = [...shuffled(rest, rng), cards[last]];
-    if (deck[0] !== before && deck.every((c, k) => k === 0 || c !== deck[k - 1])) break;
+/**
+ * Card number `i` of an endless run of shuffled decks. Cards `apart` places from
+ * each other are never alike, across the seams too: 1 is the night before, 7 the
+ * same weekday last week. Each deck is the first of many shuffles that fits.
+ */
+export function dealt<T>(name: string, i: number, cards: readonly T[], apart: readonly number[] = [1]): T {
+  const key = `${name}|${cards.join()}|${apart.join()}`;
+  const run = (dealtSoFar.get(key) ?? []) as T[];
+  dealtSoFar.set(key, run);
+  while (run.length <= i) {
+    const at = run.length;
+    const rng = seededRng(`almanac|${name}|${at / cards.length}`);
+    let best: T[] = [];
+    let fewest = Infinity;
+    for (let tries = 0; tries < 400 && fewest > 0; tries++) {
+      const deck = shuffled(cards, rng);
+      const all = (k: number) => (k < at ? run[k] : deck[k - at]);
+      const clashes = deck.reduce((n, c, k) => n + apart.filter((d) => at + k - d >= 0 && all(at + k - d) === c).length, 0);
+      if (clashes < fewest) [best, fewest] = [deck, clashes];
+    }
+    run.push(...best);
   }
-  return deck[i - n * size];
+  return run[i];
 }

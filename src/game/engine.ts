@@ -172,6 +172,8 @@ export class Engine {
   private mode: Mode = "intro";
   private startedAt = 0;
   private nextAt = 0;
+  /** What was left of the wait when the fight was held. */
+  private owedWait = 0;
   private index: number;
   private attempts: number[];
   private stepsBack: number;
@@ -215,7 +217,7 @@ export class Engine {
   /** Unanswered strikes in a row. */
   private idle = 0;
   /** The last strike, if it went unanswered: a tap may still be on its way. */
-  private unanswered: { index: number; impactAt: number } | null = null;
+  private unanswered: { index: number; impactAt: number; meter: StaggerState } | null = null;
   private lastFrameAt = 0;
   /** Smoothed frame interval, for the display lead. */
   private frameMs = 1000 / 60;
@@ -311,6 +313,7 @@ export class Engine {
         segs: [{ to: REST, dur: 300, ease: easeOutCubic }],
       };
       this.mode = "gap";
+      this.nextAt = now;
       this.stalled = false;
       this.scene.kick("release", now);
       this.o.onVoid(this.index, [...this.attempts], this.stepsBack);
@@ -323,9 +326,13 @@ export class Engine {
       if (this.dbAttempt === 0 && now >= this.dbMark + DEATHBLOW_WINDOW_MS) this.useSlip();
       // The rhythm is fixed, with nothing to reroll: the count starts again.
       this.mode = "gap";
+      this.nextAt = now;
+      // The warm-up owes its Deathblow again, too.
+      this.sparBlow = false;
       this.scene.deathblowCancel();
       this.scene.kick("release", now);
     }
+    if (this.mode === "gap" && Number.isFinite(this.nextAt)) this.owedWait = Math.max(0, this.nextAt - now);
     this.nextAt = Number.POSITIVE_INFINITY;
   }
 
@@ -335,7 +342,9 @@ export class Engine {
     this.idle = 0;
     const now = performance.now();
     if (this.mode === "intro" || this.mode === "gap") {
-      this.nextAt = now + GAP_MS;
+      // A break cut short is given back: phase two never turns over a raised blade.
+      this.nextAt = now + Math.max(GAP_MS, this.owedWait);
+      this.owedWait = 0;
     } else if (this.mode === "outro") {
       this.nextAt = now + 400;
     }
@@ -387,14 +396,20 @@ export class Engine {
       return;
     }
     if (this.mode === "gap" && this.unanswered) {
-      const { index, impactAt } = this.unanswered;
+      const { index, impactAt, meter } = this.unanswered;
       this.unanswered = null;
       if (t - impactAt <= LATE_ANSWER_MS) {
-        // Too late to count, but it was an answer: say how late, not "no tap".
+        // It was an answer: say how late, not "no tap". Past the window it is worth
+        // nothing. A tap that was in time, and only reached us late, keeps its score.
         this.idle = 0;
         this.lastOffset = t - impactAt;
         this.scene.whiffEarly(now);
-        this.o.onLate?.(index, makeResult(t - impactAt));
+        const result = makeResult(t - impactAt);
+        if (result.score > 0 && !this.o.spar) {
+          this.stagger = staggerStep(meter, index, result.score, this.shape);
+          this.o.onStagger?.(this.stagger);
+        }
+        this.o.onLate?.(index, result);
         return;
       }
     }
@@ -566,7 +581,7 @@ export class Engine {
     }
 
     if (offset === null) this.idle += 1;
-    this.unanswered = offset === null ? { index: this.index, impactAt: this.impactAt } : null;
+    this.unanswered = offset === null ? { index: this.index, impactAt: this.impactAt, meter: this.stagger } : null;
 
     if (this.o.spar) {
       this.nextAt = now + GAP_MS;
@@ -615,11 +630,15 @@ export class Engine {
     if (this.mode === "gap" && this.idle >= IDLE_STRIKES && !this.paused) {
       // The phone was put down. Do not play the rest of the day out to nobody.
       this.holds.add("idle");
+      this.o.audio.hush();
       this.o.onHeld?.("idle");
     }
     // Held (by the line above, or a tapped strike that was already locked when
     // the player stepped away): wait for the player to come back.
-    if (this.paused) this.nextAt = Number.POSITIVE_INFINITY;
+    if (this.paused) {
+      if (this.mode === "gap") this.owedWait = Math.max(0, this.nextAt - now);
+      this.nextAt = Number.POSITIVE_INFINITY;
+    }
   }
 
   /** The guardian staggers: heartbeat beats count down to the mark. */

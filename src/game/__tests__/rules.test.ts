@@ -105,6 +105,13 @@ describe("records", () => {
     s = applyRun(s, "2027-01-07", [makeResult(20)]);
     expect(s).toMatchObject({ bestScore: 100, freshBest: true });
   });
+  it("remembers the last score against each guardian", () => {
+    let s = applyRun(emptyStats(), "2027-01-04", [makeResult(100)]);
+    expect(s.foes["toll-keeper"]).toEqual({ last: 75, before: null });
+    s = applyRun(s, "2027-01-05", run);
+    s = applyRun(s, "2027-01-11", run);
+    expect(s.foes["toll-keeper"]).toEqual({ last: 100, before: 75 });
+  });
   it("a clock that was set ahead does not freeze the records", () => {
     let s = applyRun(emptyStats(), "2027-03-01", run);
     expect(liveStreak(s, "2027-01-05")).toBe(0);

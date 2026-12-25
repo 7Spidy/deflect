@@ -4,6 +4,9 @@ import { useEffect, useRef } from "react";
 import { FREE_VOIDS } from "@/game/config";
 import { numberWord } from "@/game/copy";
 
+/** Void, void for the last time, already landed, or counted because the free ones are gone. */
+export type BlowPaid = "void" | "last" | "landed" | "counted" | null;
+
 /**
  * Confirm leaving a fight. The safe button takes focus first. Escape and the
  * backdrop both mean "keep fighting". Everything inside is data-notap so
@@ -17,7 +20,7 @@ export default function LeaveDialog({
 }: {
   mode: "daily" | "practice";
   /** What pausing did to the blow that was in the air, if there was one. */
-  blow: "void" | "last" | "counted" | null;
+  blow: BlowPaid;
   onKeep: () => void;
   onLeave: () => void;
 }) {
@@ -70,6 +73,7 @@ export default function LeaveDialog({
           {mode === "daily" ? "Your rounds are saved." : "Practice is not saved."}
           {blow === "void" && " The strike in flight is void and will return, changed."}
           {blow === "last" && " The strike in flight is void and will return, changed. It is the last one you can step out of."}
+          {blow === "landed" && " The blade had already landed, so that one went unanswered."}
           {blow === "counted" && ` You have stepped out of ${numberWord(FREE_VOIDS)} already, so the strike in flight went unanswered.`}
         </p>
         <div className="mt-6 flex flex-col items-center gap-2">
