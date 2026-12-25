@@ -9,7 +9,7 @@ import {
   WARMUP_ROUNDS,
 } from "./config";
 import { seededRng } from "./prng";
-import { hangFor, hasFairReads, readableSwing } from "./rules";
+import { hangFor, hasFairReads, HONEST_LIE_CHANCE, readableSwing } from "./rules";
 
 /**
  * What makes one day's fight feel unlike another's.
@@ -314,12 +314,14 @@ export function roundRanges(boss: Boss, day: DayPlan, round: number): RoundRange
   const two = isPhaseTwo(round);
   const sw = o.swingScale * (two ? PHASE_TWO_SWING : 1);
   const deceit = o.deceitScale * (two ? PHASE_TWO_DECEIT : 1);
+  const honest = boss.feintRoundChance === 0 && boss.stallRoundChance === 0;
+  const base = day.fair && honest && o.id === "thinVeil" ? HONEST_LIE_CHANCE : 0;
   const swing: Range = [Math.round(boss.swingMs[0] * sw), Math.round(boss.swingMs[1] * sw)];
   return {
     hold: [Math.round(boss.holdMs[0] * o.holdScale), Math.round(boss.holdMs[1] * o.holdScale)],
     swing: day.fair ? readableSwing(swing[0], swing[1]) : swing,
-    feintChance: clamp01(boss.feintRoundChance * deceit),
-    stallChance: clamp01(boss.stallRoundChance * deceit),
+    feintChance: clamp01(Math.max(boss.feintRoundChance, base) * deceit),
+    stallChance: clamp01(Math.max(boss.stallRoundChance, base) * deceit),
   };
 }
 

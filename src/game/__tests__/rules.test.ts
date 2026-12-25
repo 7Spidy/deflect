@@ -51,6 +51,24 @@ describe("fair reads", () => {
   });
 });
 
+describe("omens tell the truth", () => {
+  it("under the Thin Veil every guardian lies, and on other nights the honest ones do not", () => {
+    for (const date of dates(FAIR_READS_FROM, 365)) {
+      const boss = bossForDate(date);
+      const lies = encounter(date).filter((s) => s.feint || s.stall).length;
+      const veil = planDay(dailySeed(date), boss).omen.id === "thinVeil";
+      if (boss.weekday === 1 || boss.weekday === 2) {
+        if (!veil) expect(lies).toBe(0);
+      }
+    }
+    const veiled = dates(FAIR_READS_FROM, 730).filter(
+      (d) => [1, 2].includes(bossForDate(d).weekday) && planDay(dailySeed(d), bossForDate(d)).omen.id === "thinVeil",
+    );
+    const lying = veiled.filter((d) => encounter(d).some((s) => s.feint || s.stall));
+    expect(lying.length / veiled.length).toBeGreaterThan(0.9);
+  });
+});
+
 describe("which date to play", () => {
   const at = (h: number, m = 0) => new Date(2027, 0, 5, h, m);
   it("is today, whatever last night left behind, once the small hours are over", () => {
@@ -81,8 +99,18 @@ describe("records", () => {
     const old = { ...emptyStats(), lastCompleted: "2027-01-04", played: 3 };
     let s = applyRun(old, "2027-01-05", [makeResult(100)]);
     expect(s.bestScore).toBe(75);
-    s = applyRun(s, "2027-01-06", [makeResult(200)]);
-    expect(s.bestScore).toBe(75);
+    expect(s.freshBest).toBe(false);
+    s = applyRun(s, "2027-01-06", [makeResult(100)]);
+    expect(s.freshBest).toBe(false);
+    s = applyRun(s, "2027-01-07", [makeResult(20)]);
+    expect(s).toMatchObject({ bestScore: 100, freshBest: true });
+  });
+  it("a clock that was set ahead does not freeze the records", () => {
+    let s = applyRun(emptyStats(), "2027-03-01", run);
+    expect(liveStreak(s, "2027-01-05")).toBe(0);
+    s = applyRun(s, "2027-01-05", run);
+    s = applyRun(s, "2027-01-06", run);
+    expect(s).toMatchObject({ played: 3, currentStreak: 2, lastCompleted: "2027-01-06" });
   });
 });
 
@@ -97,9 +125,14 @@ describe("advice", () => {
     expect(say(() => 0)).toMatch(/Nothing to correct/);
     expect(say(() => 90)).toMatch(/90 ms late/);
     expect(say(() => -90)).toMatch(/early/);
+    expect(say(() => -400)).toMatch(/400 ms early/);
     expect(say((i) => (i < 6 ? null : 20))).toMatch(/6 blows went unanswered/);
     expect(strikes.some((s) => s.feint)).toBe(true);
-    expect(say((i) => (strikes[i].feint ? -strikes[i].swingMs - 200 : 20))).toMatch(/False starts/);
+    const drawn = say((i) => {
+      const s = strikes[i];
+      return s.feint ? s.feint.atMs + 250 - s.holdMs - s.swingMs : 20;
+    });
+    expect(drawn).toMatch(/False starts/);
   });
   it("falls back to the weakest move, and never uses a dash", () => {
     const line = say((i) => (i % 2 === 0 ? 55 : -55));

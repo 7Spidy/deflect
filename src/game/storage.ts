@@ -1,4 +1,5 @@
 import { STRIKES_PER_RUN } from "./config";
+import { addDays } from "./daily";
 import type { StrikeResult } from "./scoring";
 import { runFinished, type DeathblowResult } from "./stagger";
 import { emptyStats, type Stats } from "./stats";
@@ -11,7 +12,8 @@ const PREFIX = "deflect:v1:";
 const DAILY_PREFIX = "deflect:v2:daily:";
 const LEGACY_DAILY_PREFIX = `${PREFIX}daily:`;
 const STATS_KEY = `${PREFIX}stats`;
-const HOWTO_KEY = `${PREFIX}seenHowTo`;
+/** Named for the warm-up, so players from the page-of-rules days see it once. */
+const HOWTO_KEY = `${PREFIX}seenWarmUp`;
 const MUTED_KEY = `${PREFIX}muted`;
 
 export interface DailyRecord {
@@ -23,6 +25,8 @@ export interface DailyRecord {
   inProgress: number | null;
   /** The Deathblow, once played (absent in records from before stagger existed). */
   deathblow?: DeathblowResult | null;
+  /** The Deathblow's one slip is gone, though the Deathblow is still owed. */
+  slipSpent?: boolean;
   /** Every strike resolved and no Deathblow is owed (see stagger.ts runFinished). */
   done: boolean;
 }
@@ -79,6 +83,7 @@ export function loadDaily(date: string): DailyRecord {
     attempts,
     inProgress,
     deathblow,
+    slipSpent: rec.slipSpent === true,
     // A record finished before stagger existed keeps its finished state.
     done: rec.done === true && results.length >= STRIKES_PER_RUN ? true : runFinished(results, deathblow),
   };
@@ -96,16 +101,20 @@ export function saveDaily(rec: DailyRecord): void {
   write(DAILY_PREFIX + rec.date, rec);
 }
 
-/** Drop records for other days, and every legacy v1 daily record. */
+/**
+ * Drop old records, and every legacy v1 one. The days either side of today stay:
+ * a flight west must find yesterday's fight finished, not open again.
+ */
 export function pruneDaily(keepDate: string): void {
   try {
     const ls = window.localStorage;
+    const kept = [-1, 0, 1].map((n) => DAILY_PREFIX + addDays(keepDate, n));
     const stale: string[] = [];
     for (let i = 0; i < ls.length; i++) {
       const k = ls.key(i);
       if (!k) continue;
       if (k.startsWith(LEGACY_DAILY_PREFIX)) stale.push(k);
-      else if (k.startsWith(DAILY_PREFIX) && k !== DAILY_PREFIX + keepDate) stale.push(k);
+      else if (k.startsWith(DAILY_PREFIX) && !kept.includes(k)) stale.push(k);
     }
     stale.forEach((k) => ls.removeItem(k));
   } catch {

@@ -78,6 +78,7 @@ interface Run {
   initialResults: StrikeResult[];
   initialDeathblow: DeathblowResult | null;
   attempts: number[];
+  slipSpent: boolean;
 }
 
 interface Finished {
@@ -164,9 +165,29 @@ export default function Game() {
     audio().setMuted(next);
   };
 
+  const showDaily = (rec: DailyRecord) => {
+    if (!boot) return;
+    setFinished({
+      mode: "daily",
+      boss: boot.boss,
+      seed: dailySeed(boot.date),
+      results: rec.results,
+      deathblow: rec.deathblow ?? null,
+    });
+    setScreen("results");
+  };
+
   const launchDaily = () => {
-    const rec = dailyRef.current;
-    if (!boot || !rec) return;
+    if (!boot) return;
+    // Read it again: another tab may have fought today since this one opened.
+    const rec = loadDaily(boot.date);
+    dailyRef.current = rec;
+    setDaily(rec);
+    setStats(loadStats());
+    if (rec.done) {
+      showDaily(rec);
+      return;
+    }
     setRun({
       id: Date.now(),
       mode: "daily",
@@ -175,6 +196,7 @@ export default function Game() {
       initialResults: rec.results,
       initialDeathblow: rec.deathblow ?? null,
       attempts: rec.attempts,
+      slipSpent: rec.slipSpent === true,
     });
     setScreen("encounter");
   };
@@ -213,6 +235,7 @@ export default function Game() {
       initialResults: [],
       initialDeathblow: null,
       attempts: new Array<number>(STRIKES_PER_RUN).fill(0),
+      slipSpent: false,
     });
     setScreen("encounter");
   };
@@ -237,6 +260,11 @@ export default function Game() {
     if (run?.mode !== "daily" || !boot) return;
     updateDaily((rec) => ({ ...rec, deathblow: result, done: runFinished(rec.results, result) }));
     recordIfDone();
+  };
+
+  // Leaving in the middle of the count does not bring the slip back.
+  const onSlip = () => {
+    if (run?.mode === "daily") updateDaily((rec) => ({ ...rec, slipSpent: true }));
   };
 
   const recordIfDone = () => {
@@ -268,14 +296,7 @@ export default function Game() {
     if (boot && rec?.done) {
       // Today is already fought: either practice was left, or the last strike
       // landed while the dialog was open. There is nothing to continue.
-      setFinished({
-        mode: "daily",
-        boss: boot.boss,
-        seed: dailySeed(boot.date),
-        results: rec.results,
-        deathblow: rec.deathblow ?? null,
-      });
-      setScreen("results");
+      showDaily(rec);
       return;
     }
     setScreen("title");
@@ -373,6 +394,7 @@ export default function Game() {
           audio={audio()}
           doneLabel={sparOnly ? "Done" : "Stand ready"}
           onDone={endSpar}
+          onLeave={() => setScreen("title")}
         />
       )}
 
@@ -385,6 +407,7 @@ export default function Game() {
           initialResults={run.initialResults}
           initialDeathblow={run.initialDeathblow}
           attempts={run.attempts}
+          slipSpent={run.slipSpent}
           debug={boot.debug}
           audio={audio()}
           muted={muted}
@@ -393,6 +416,7 @@ export default function Game() {
           onResult={onResult}
           onVoid={onVoid}
           onDeathblow={onDeathblow}
+          onSlip={onSlip}
           onComplete={onComplete}
           onCancel={onCancel}
         />
@@ -411,15 +435,7 @@ export default function Game() {
           hasDailyResult={daily?.done ?? false}
           onPractice={() => startPractice()}
           onShowDaily={() => {
-            if (daily?.done) {
-              setFinished({
-                mode: "daily",
-                boss: boot.boss,
-                seed: dailySeed(boot.date),
-                results: daily.results,
-                deathblow: daily.deathblow ?? null,
-              });
-            }
+            if (daily?.done) showDaily(daily);
           }}
           onStats={() => setShowStats(true)}
         />

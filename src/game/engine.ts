@@ -51,6 +51,8 @@ export interface EngineOptions {
   stagger: StaggerState;
   /** The Deathblow, if this run already played it. */
   deathblow: DeathblowResult | null;
+  /** The Deathblow's one slip was already spent before this engine started. */
+  slipSpent?: boolean;
   reducedMotion: boolean;
   audio: GameAudio;
   onStrikeStart: (index: number) => void;
@@ -72,13 +74,16 @@ export interface EngineOptions {
    * who is still putting the phone back in their hand.
    */
   onHeld?: (reason: HoldReason) => void;
+  /** The fight was just held, whatever the reason: clear anything mid-count. */
+  onPause?: () => void;
   onComplete: () => void;
   /** Warm-up: play these strikes instead of the seeded run. No rounds, no stagger. */
   spar?: SparOptions;
 }
 
 export interface SparOptions {
-  strikes: readonly Strike[];
+  /** The next blow, or null when the lesson is over. */
+  next: (index: number) => Strike | null;
   /** The first few answer themselves, to show the moment. */
   demos: number;
 }
@@ -161,6 +166,8 @@ export class Engine {
   private dbAttempt: 0 | 1 = 0;
   /** When the slip was spent (raw clock), or null. The closing ring restarts here. */
   private dbSlipAt: number | null = null;
+  /** The slip is gone for good: holding the fight does not bring it back. */
+  private slipSpent: boolean;
 
   private strike: Strike | null = null;
   private t0 = 0;
@@ -198,6 +205,7 @@ export class Engine {
     this.trueStreak = o.priorTrueStreak ?? 0;
     this.stagger = o.stagger;
     this.owed = o.stagger.brokeAt !== null && !o.deathblow;
+    this.slipSpent = o.slipSpent === true;
     this.resize();
   }
 
@@ -234,11 +242,6 @@ export class Engine {
     this.layout = computeLayout(w, h);
   }
 
-  /** Strikes in this run (or in the warm-up). */
-  private get total(): number {
-    return this.o.spar ? this.o.spar.strikes.length : STRIKES_PER_RUN;
-  }
-
   /** True while the player or the page has the fight held. */
   get paused(): boolean {
     return this.holds.size > 0;
@@ -254,6 +257,9 @@ export class Engine {
   pause(reason: HoldReason = "ui"): void {
     const now = performance.now();
     this.holds.add(reason);
+    // Beats and motifs are scheduled ahead; none may sound after the fight stops.
+    this.o.audio.hush();
+    this.o.onPause?.();
     if (this.mode === "strike" && this.strike && !this.locked && now >= this.impactAt) {
       this.locked = makeResult(null);
       this.o.onResult(this.index, this.locked);
@@ -273,8 +279,13 @@ export class Engine {
       this.scene.kick("release", now);
       this.o.onVoid(this.index, [...this.attempts]);
     }
+    if (this.mode === "deathblow" && this.dbTapped === null && this.lastMarkGone(now)) {
+      this.resolveDeathblow(now);
+    }
     if (this.mode === "deathblow" && this.dbTapped === null) {
-      // The Deathblow is a fixed rhythm with nothing to reroll: it simply starts again.
+      // A mark that has gone by unanswered spent the slip, held or not.
+      if (this.dbAttempt === 0 && now >= this.dbMark + DEATHBLOW_WINDOW_MS) this.useSlip();
+      // The rhythm is fixed, with nothing to reroll: the count starts again.
       this.mode = "gap";
       this.scene.deathblowCancel();
       this.scene.kick("release", now);
@@ -317,18 +328,19 @@ export class Engine {
       ) {
         this.dbAttempt = 0;
         this.dbSlipAt = null;
+        this.slipSpent = false;
         this.dbMark -= DEATHBLOW_BEAT_MS;
       }
-      if (this.dbAttempt === 0) {
+      if (this.dbAttempt === 0 && !this.slipSpent) {
         // Past the first window the frame loop spends the slip; this tap was a straggler.
         if (t - this.dbMark > DEATHBLOW_WINDOW_MS) return;
-      } else if (t - (this.dbMark - DEATHBLOW_BEAT_MS) < DEATHBLOW_RETRY_DEAF_MS) {
+      } else if (this.dbAttempt === 1 && t - (this.dbMark - DEATHBLOW_BEAT_MS) < DEATHBLOW_RETRY_DEAF_MS) {
         // Still the first mark's aftermath: it must not spend the retry.
         return;
       }
       if (t - this.dbMark > DEATHBLOW_LATE_MS) return;
       this.scene.tapAck(now, this.layout);
-      if (this.dbAttempt === 0 && Math.abs(t - this.dbMark) > DEATHBLOW_WINDOW_MS) {
+      if (this.dbAttempt === 0 && !this.slipSpent && Math.abs(t - this.dbMark) > DEATHBLOW_WINDOW_MS) {
         // An early miss spends the slip at once and the retry starts.
         this.spendSlip(now);
         return;
@@ -394,8 +406,16 @@ export class Engine {
   }
 
   private beginStrike(now: number): void {
-    const strikes = this.o.spar?.strikes ?? generateEncounter(this.o.seed, this.o.boss, this.attempts, this.day);
-    this.strike = strikes[this.index];
+    if (this.o.spar) {
+      this.strike = this.o.spar.next(this.index);
+      if (!this.strike) {
+        this.mode = "outro";
+        this.nextAt = now;
+        return;
+      }
+    } else {
+      this.strike = generateEncounter(this.o.seed, this.o.boss, this.attempts, this.day)[this.index];
+    }
     this.t0 = now;
     // The answer is fixed here, before anything moves. A stall is already in it.
     this.impactAt = now + impactOffsetMs(this.strike);
@@ -493,7 +513,7 @@ export class Engine {
       this.strike = null;
       this.stalled = false;
       this.index += 1;
-      this.mode = this.index >= this.total ? "outro" : "gap";
+      this.mode = "gap";
       if (this.paused) this.nextAt = Number.POSITIVE_INFINITY;
       return;
     }
@@ -558,6 +578,17 @@ export class Engine {
     this.o.onDeathblowStart?.();
   }
 
+  private useSlip(): void {
+    if (this.slipSpent) return;
+    this.slipSpent = true;
+    this.o.onDeathblowSlip?.();
+  }
+
+  /** No mark is left to answer: the window of the last one has closed. */
+  private lastMarkGone(now: number): boolean {
+    return (this.dbAttempt === 1 || this.slipSpent) && now >= this.dbMark + DEATHBLOW_WINDOW_MS;
+  }
+
   /** The first attempt missed: schedule the retry one beat later, one extra heartbeat. */
   private spendSlip(now: number): void {
     this.dbAttempt = 1;
@@ -567,12 +598,12 @@ export class Engine {
     this.scene.deathblowSlip(now, this.layout);
     this.o.audio.slip();
     this.o.audio.heartbeats((this.dbMark - now) / 1000, 1);
-    this.o.onDeathblowSlip?.();
+    this.useSlip();
   }
 
   private resolveDeathblow(now: number): void {
     if (this.mode !== "deathblow") return;
-    const result = judgeDeathblow(this.dbTapped === null ? null : this.dbTapped - this.dbMark, this.dbAttempt === 1);
+    const result = judgeDeathblow(this.dbTapped === null ? null : this.dbTapped - this.dbMark, this.slipSpent);
     this.owed = false;
     if (result.landed) {
       this.scene.deathblowLanded(now, this.layout);
@@ -625,7 +656,8 @@ export class Engine {
 
   private onVisibility = (): void => {
     if (document.hidden) this.pause("hidden");
-    else if (this.o.onHeld) this.o.onHeld("hidden");
+    // With the last blow already struck there is nothing to wait for.
+    else if (this.o.onHeld && this.mode !== "outro") this.o.onHeld("hidden");
     else this.resume("hidden");
   };
 
@@ -649,7 +681,7 @@ export class Engine {
 
     if ((this.mode === "intro" || this.mode === "gap") && now >= this.nextAt) {
       if (this.owed) this.beginDeathblow(now);
-      else if (this.index < this.total) this.beginStrike(now);
+      else if (this.o.spar || this.index < STRIKES_PER_RUN) this.beginStrike(now);
       else {
         this.mode = "outro";
         this.nextAt = now + OUTRO_MS;
@@ -708,10 +740,12 @@ export class Engine {
 
     if (this.mode === "deathblow") {
       if (this.dbTapped !== null && now >= this.dbMark) this.resolveDeathblow(now);
-      else if (this.dbAttempt === 0 && this.dbTapped === null && now >= this.dbMark + DEATHBLOW_WINDOW_MS) {
+      else if (this.dbAttempt === 0 && !this.slipSpent && this.dbTapped === null && now >= this.dbMark + DEATHBLOW_WINDOW_MS) {
         // No tap on the first mark: the slip is spent and the retry starts.
         this.spendSlip(now);
-      } else if (this.dbAttempt === 1 && now >= this.dbMark + DEATHBLOW_LATE_MS) this.resolveDeathblow(now);
+      } else if ((this.dbAttempt === 1 || this.slipSpent) && now >= this.dbMark + DEATHBLOW_LATE_MS) {
+        this.resolveDeathblow(now);
+      }
     }
 
     this.angle = this.currentAngle(this.mode === "strike" ? now + lead : now);
