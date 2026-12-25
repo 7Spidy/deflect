@@ -58,7 +58,8 @@ Once January has begun nobody can be dealt a `FIRST_SHAPE` day, and that branch 
 ## Fair reads
 
 From `NEW_RULES_FROM`: no swing is shorter than
-`READ_SWING_MS`, a stall always leaves `STALL_TAIL_MS` after it lets go, and every hang
+`READ_SWING_MS`, a stall always leaves `STALL_TAIL_MS` after it lets go, so waiting for the
+blade to move again (what the warm-up teaches) is on time, and every hang
 in one night lasts the same beat, so the first teaches the rest. Under the Thin Veil even an
 honest guardian lies now and then. Each guardian also has its own `now` ranges in
 `bosses.ts`: scores and Deathblow odds fall steadily from Monday to Sunday.
@@ -73,7 +74,8 @@ stall lets go), and never on a feint. The guardian's body still gives nothing aw
 - Pausing, a call or a hidden tab voids the strike in flight, but a blade that has
   already landed counts: holding the fight never takes a miss back. After `FREE_VOIDS`
   pauses mid-blow in one fight, the next one counts as unanswered; a call or a hidden tab
-  never does. A voided lie comes back as a lie only half the time.
+  never does. A voided lie comes back as a lie only half the time, until the fight has been
+  stepped out of `FREE_VOIDS` times by any door (pause, hidden tab, reload): then it always does.
 - A fight that lost only its Deathblow (the phone died) counts once its day is over.
 - After a hidden tab, a turned phone or `IDLE_STRIKES` unanswered blows, the fight waits
   for a tap before it goes on. The browser's back gesture asks before leaving.
@@ -125,7 +127,8 @@ Avg 41ms off, leaning early
   Ashfall (frayed rhythm). Tints the arena and is added to the share text.
 - **Almanac.** From `NEW_RULES_FROM` omens and favourites are dealt from shuffled decks
   (`src/game/almanac.ts`), not rolled: no omen two nights running, and a guardian shows
-  every favourite before it repeats one.
+  every favourite before it repeats one. A night has the favourite and three other moves,
+  picked last from those of the week before, so two weeks running share about a fifth.
 - **Phase two.** From `PHASE_TWO_ROUND` (round 6 of 10) the guardian uses a harder
   moveset, swings `PHASE_TWO_SWING` faster and lies `PHASE_TWO_DECEIT` more. The break
   before it is `PHASE_SHIFT_MS` longer for the turn: the arena dims, the eyes change

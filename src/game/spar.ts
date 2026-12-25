@@ -1,5 +1,6 @@
 import { FEINT_DURATION_MS } from "./config";
 import type { Strike } from "./generator";
+import { STALL_TAIL_MS } from "./rules";
 
 /**
  * The warm-up a first-time player gets instead of a page of rules: the first
@@ -57,7 +58,7 @@ export const SPAR_HANG_MS = 340;
 /** The next blow of the lesson, or null when there is nothing left to teach. */
 export function sparStrike(c: Course, index: number, hangMs = SPAR_HANG_MS): Strike | null {
   if (c.over) return null;
-  if (c.lesson === "hang") return { ...slow(index, 700, 560), stall: { atMs: 300, durMs: hangMs } };
+  if (c.lesson === "hang") return { ...slow(index, 700, 300 + STALL_TAIL_MS), stall: { atMs: 300, durMs: hangMs } };
   if (c.lesson !== "lie") return slow(index, ...SHAPE[Math.min(SHAPE.length - 1, index)]);
   return { ...slow(index, 1150, 480), feint: { atMs: 320, durMs: FEINT_DURATION_MS } };
 }

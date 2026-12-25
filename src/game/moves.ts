@@ -1,4 +1,4 @@
-import { dealt, nightOf } from "./almanac";
+import { dealt, handOf, nightOf } from "./almanac";
 import type { Boss, Range } from "./bosses";
 import {
   HAS_PHASE_TWO,
@@ -316,6 +316,9 @@ function pick<T>(items: readonly T[], roll: number): T {
   return items[Math.min(items.length - 1, Math.floor(roll * items.length))];
 }
 
+/** Moves a night has besides Measured Cuts and the favourite. */
+const OTHER_MOVES = 3;
+
 /**
  * The day's shape: omen, signature move and one move per round. Warm-up
  * rounds are always Measured Cuts. The signature is forced once in each phase
@@ -351,6 +354,15 @@ export function planDay(seed: string, boss: Boss): DayPlan {
   const moves: MoveId[] = [];
   // From the new rules on nothing runs back to back, the favourite included.
   if (fair && forced.has(PHASE_TWO_ROUND - 1) && forced.delete(PHASE_TWO_ROUND)) forced.add(PHASE_TWO_ROUND + 1);
+  // A night is fought with the favourite and three others, so each rhythm can be
+  // learned within the fight, and the guardian comes back next week with other ones.
+  let sets: { one: readonly MoveId[]; two: readonly MoveId[] } = pools;
+  if (night !== null) {
+    const late = (m: MoveId) => (pools.two.includes(m) ? 1 : 0) - (pools.one.includes(m) ? 1 : 0);
+    const hand = handOf(boss.id, Math.floor(night / 7), pool, OTHER_MOVES).sort((a, b) => late(a) - late(b));
+    // The ones it keeps for its second phase come last; the middle one is in both.
+    sets = { one: hand.slice(0, -1), two: hand.slice(1) };
+  }
   const crowded = (r: number) => fair && (moves[r - 1] === signature || forced.has(r + 1));
   for (let r = 0; r < ROUNDS_PER_RUN; r++) {
     const sigRoll = rng();
@@ -363,7 +375,7 @@ export function planDay(seed: string, boss: Boss): DayPlan {
       moves.push(signature);
       continue;
     }
-    const phasePool = isPhaseTwo(r) ? pools.two : pools.one;
+    const phasePool = isPhaseTwo(r) ? sets.two : sets.one;
     const prev = moves[r - 1];
     const fresh = phasePool.filter((m) => m !== prev && m !== signature);
     moves.push(pick(fresh.length ? fresh : phasePool, poolRoll));

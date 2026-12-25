@@ -130,6 +130,20 @@ describe("the almanac", () => {
       expect(practice.moves).not.toEqual(tonight.moves);
     }
   });
+  it("a guardian comes back a week later with mostly other moves", () => {
+    let shared = 0;
+    let all = 0;
+    for (const date of YEAR.slice(7)) {
+      const boss = bossForDate(date);
+      const set = (d: string) => new Set(planDay(dailySeed(d), boss).moves.filter((m) => m !== "measured"));
+      const now = set(date);
+      const then = set(addDays(date, -7));
+      expect(now.size, date).toBeGreaterThanOrEqual(3);
+      all += now.size;
+      shared += [...now].filter((m) => then.has(m)).length;
+    }
+    expect(shared / all).toBeLessThan(0.4);
+  });
   it("a guardian never favours the same move two weeks running", () => {
     const last: Record<string, string> = {};
     for (const date of YEAR) {

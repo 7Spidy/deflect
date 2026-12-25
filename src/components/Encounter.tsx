@@ -264,11 +264,12 @@ export default function Encounter(props: EncounterProps) {
         const stakes = stakesFor(fight.finale, ROUNDS_PER_RUN - nextRound, meter, p.learning);
         const shift = isPhaseShift(nextRound);
         setBanner({ id, done: { round: round + 1, avg: runScore(mine) }, next, stakes, leaving: false });
-        later(() => setBanner((b) => (b && b.id === id ? { ...b, leaving: true } : b)), shift ? 1700 : 2100);
+        // It stays to be read until the next blade goes up (onStrikeStart), or the phase turns.
+        if (shift) later(() => setBanner((b) => (b && b.id === id ? { ...b, leaving: true } : b)), 2200);
         if (shift) {
           // The guardian turns (see PHASE_PEAK in arena.ts): its line takes the banner's place.
           const boss = propsRef.current.boss;
-          cardTimer = later(() => setPhaseCard({ id, line: boss.phaseTwo.line, rgb: boss.phaseTwo.eye, leaving: false }), 2500);
+          cardTimer = later(() => setPhaseCard({ id, line: boss.phaseTwo.line, rgb: boss.phaseTwo.eye, leaving: false }), 2600);
         }
       },
       onVoid: (index, attempts, stepsBack) => {

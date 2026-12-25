@@ -806,9 +806,10 @@ export class Engine {
 
     // A slow phone gets fewer pixels, changed over only while no blade is up.
     const strain = Math.min(PIXELS.length - 1, this.scene.strain);
-    if (this.mode === "gap" && strain > this.coarse) {
+    if (this.mode === "gap" && strain !== this.coarse) {
+      const was = PIXELS[this.coarse];
       this.coarse = strain;
-      if (PIXELS[strain] < this.dpr) this.resize();
+      if (PIXELS[strain] !== was) this.resize();
     }
 
     if (this.mode === "strike" && this.strike) {

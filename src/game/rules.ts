@@ -8,7 +8,8 @@ import { seededRng } from "./prng";
  * The longer fight with the Deathblow at its end is in shape.ts. Fair reads:
  *  - No swing is shorter than READ_SWING_MS. A blade that crosses the screen in
  *    170 ms is over before anyone can react to it, so hitting it was a guess.
- *  - After a stall lets go, at least STALL_TAIL_MS of travel is left.
+ *  - After a stall lets go, at least STALL_TAIL_MS of travel is left: long enough
+ *    that waiting for the blade to move again, as the warm-up teaches, is on time.
  *  - The hang is one length for the whole night (give or take HANG_JITTER_MS),
  *    so the first one teaches the rest. It still changes from day to day.
  */
@@ -16,7 +17,9 @@ export const NEW_RULES_FROM = "2027-01-01";
 export const READ_SWING_MS = 260;
 /** A floored range keeps at least this much spread, so the arm still varies. */
 export const READ_SPREAD_MS = 40;
-export const STALL_TAIL_MS = 150;
+export const STALL_TAIL_MS = 230;
+/** Of a stalled swing at least this much is seen before it hangs, so the hang reads as one. */
+export const STALL_LEAD_FRACTION = 0.38;
 export const HANG_RANGE_MS = [290, 390] as const;
 export const HANG_JITTER_MS = 12;
 /**

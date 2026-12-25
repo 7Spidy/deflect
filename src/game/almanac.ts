@@ -52,3 +52,24 @@ export function dealt<T>(name: string, i: number, cards: readonly T[], apart: re
   }
   return run[i];
 }
+
+const hands = new Map<string, unknown[][]>();
+
+/**
+ * The cards that go with this week's favourite (card `week` of the deck called
+ * `name`). What was on the table last week, favourite included, comes last, so
+ * two weeks running share as little as the deck allows.
+ */
+export function handOf<T>(name: string, week: number, cards: readonly T[], size: number): T[] {
+  const key = `${name}|${cards.join()}|${size}`;
+  const run = (hands.get(key) ?? []) as T[][];
+  hands.set(key, run);
+  while (run.length <= week) {
+    const w = run.length;
+    const favourite = dealt(name, w, cards);
+    const before = w > 0 ? [...run[w - 1], dealt(name, w - 1, cards)] : [];
+    const order = shuffled(cards.filter((c) => c !== favourite), seededRng(`almanac|${name}|hand|${w}`));
+    run.push([...order.filter((c) => !before.includes(c)), ...order.filter((c) => before.includes(c))].slice(0, size));
+  }
+  return [...run[week]];
+}
