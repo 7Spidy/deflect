@@ -109,7 +109,9 @@ export default function Spar({
   return (
     <div ref={surfaceRef} className="game-surface fixed inset-0 z-10 flex justify-center bg-ink">
       <div className="relative h-dvh w-[min(100vw,50dvh)] overflow-hidden">
-        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />
+        <div className="stage-edges absolute inset-0">
+          <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
+        </div>
         <div className="hud-scrim absolute inset-x-0 top-0 px-4 pt-[max(env(safe-area-inset-top),0.5rem)] pb-12">
           <div className="flex min-h-12 items-center justify-between">
             <p className="font-display text-base tracking-[0.16em] text-ash uppercase">Warm-up</p>
