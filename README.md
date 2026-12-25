@@ -117,6 +117,9 @@ Avg 41ms off, leaning early
 - **Omen.** One per date, shared by every guardian: Clear Night, Blood Moon (faster
   swings), Long Night (longer waits), Thin Veil (more lies), Steady Hand (clean rhythm),
   Ashfall (frayed rhythm). Tints the arena and is added to the share text.
+- **Almanac.** From `NEW_RULES_FROM` omens and favourites are dealt from shuffled decks
+  (`src/game/almanac.ts`), not rolled: no omen two nights running, and a guardian shows
+  every favourite before it repeats one.
 - **Phase two.** From `PHASE_TWO_ROUND` (round 6 of 10) the guardian uses a harder
   moveset, swings `PHASE_TWO_SWING` faster and lies `PHASE_TWO_DECEIT` more. The break
   before it is `PHASE_SHIFT_MS` longer for the turn: the arena dims, the eyes change

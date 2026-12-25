@@ -4,7 +4,7 @@ import { BOSSES } from "../bosses";
 import { ROUNDS_PER_RUN } from "../config";
 import { addDays, bossForDate, dailySeed } from "../daily";
 import { generateEncounter, impactOffsetMs } from "../generator";
-import { moveFor, motifNotes, planDay, type MoveId } from "../moves";
+import { moveFor, motifNotes, omenFor, OMENS, planDay, type MoveId } from "../moves";
 import { nextStrikeAt } from "../pacing";
 import { NEW_RULES_FROM } from "../rules";
 import { FIRST_SHAPE, FULL_SHAPE, roundOf, shapeFor } from "../shape";
@@ -106,6 +106,25 @@ describe("rhythm inside a round", () => {
       for (const s of generateEncounter(dailySeed(date), bossForDate(date))) {
         expect(impactOffsetMs(s)).toBeGreaterThanOrEqual(900);
       }
+    }
+  });
+});
+
+describe("the almanac", () => {
+  const omens = YEAR.map((d) => omenFor(dailySeed(d)).id);
+  it("never deals the same omen two nights running, and every one in any two weeks", () => {
+    omens.forEach((o, i) => i > 0 && expect(o, YEAR[i]).not.toBe(omens[i - 1]));
+    for (let i = 0; i + 16 <= omens.length; i++) {
+      expect(new Set(omens.slice(i, i + 16)).size, YEAR[i]).toBe(OMENS.length);
+    }
+  });
+  it("a guardian never favours the same move two weeks running", () => {
+    const last: Record<string, string> = {};
+    for (const date of YEAR) {
+      const boss = bossForDate(date);
+      const { signature } = planDay(dailySeed(date), boss);
+      expect(signature, date).not.toBe(last[boss.id]);
+      last[boss.id] = signature;
     }
   });
 });

@@ -482,7 +482,10 @@ export default function Encounter(props: EncounterProps) {
         )}
 
         <div
-          className="pointer-events-none absolute inset-x-0 top-[83%] flex flex-col items-center text-center"
+          className={`pointer-events-none absolute inset-x-0 flex flex-col items-center text-center ${
+            // The Deathblow counts its beats just under the line.
+            staggered ? "top-[88%]" : "top-[83%]"
+          }`}
           aria-hidden="true"
         >
           {feedback && (
