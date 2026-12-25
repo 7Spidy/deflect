@@ -22,10 +22,14 @@ export const STAGGER_GAIN = { true: 12, clean: 8, glancing: 4, grazed: 0, miss: 
 export const STAGGER_ROUND_RECOVERY = 8;
 
 /** Where the meter must stand after the last strike of a fight with a finale. */
-export const STAGGER_MARK = 70;
-/** A finale's meter moves less per blow, so the last rounds still decide it. */
-export const FINALE_GAIN = { true: 8, clean: 5, glancing: 1, grazed: -3, miss: -10 } as const;
-export const FINALE_ROUND_RECOVERY = 6;
+export const STAGGER_MARK = 60;
+export const FINALE_GAIN = { true: 10, clean: 8, glancing: 3, grazed: -3, miss: -12 } as const;
+/**
+ * In a fight with a finale the breath takes a third of whatever the meter holds,
+ * so it follows the last few rounds: nothing banked early wins the fight, and a
+ * bad start can still be fought back. A perfect last round is worth 40.
+ */
+export const FINALE_RECOVERY = 1 / 3;
 
 /**
  * Deathblow rhythm. DEATHBLOW_BEATS heartbeat pulses, DEATHBLOW_BEAT_MS apart;
@@ -84,7 +88,7 @@ export function staggerStep(s: StaggerState, index: number, score: number, shape
     if (index >= shape.total - 1) {
       return value >= STAGGER_MARK ? { value: STAGGER_MAX, brokeAt: index } : { value, brokeAt: null };
     }
-    if (isRoundEnd(index, shape)) value = Math.max(0, value - FINALE_ROUND_RECOVERY);
+    if (isRoundEnd(index, shape)) value = Math.round(value * (1 - FINALE_RECOVERY));
     return { value, brokeAt: null };
   }
   if (value >= STAGGER_MAX) return { value: STAGGER_MAX, brokeAt: index };
