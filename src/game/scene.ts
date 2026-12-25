@@ -41,7 +41,10 @@ export interface Layout {
 export function computeLayout(w: number, h: number): Layout {
   const gy = h * 0.8;
   const px = w * 0.06;
-  const len = w * 0.86;
+  // On a short phone the bars at the top take a bigger share of the screen. A slightly
+  // shorter sword drops the hand and the guardian clear of them.
+  const short = Math.max(0, Math.min(1, (760 - h) / 100));
+  const len = w * (0.86 - 0.1 * short);
   const impactAngle = Math.PI - Math.asin((w * 0.5 - px) / len);
   const py = gy + len * Math.cos(impactAngle);
   return { w, h, cx: w / 2, gy, px, py, len, impactAngle };
