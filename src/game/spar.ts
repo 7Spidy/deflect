@@ -1,8 +1,10 @@
+import { FEINT_DURATION_MS } from "./config";
 import type { Strike } from "./generator";
 
 /**
  * The warm-up a first-time player gets instead of a page of rules: the first
- * blow answers itself so they see the moment, then slow ones until two land.
+ * blow answers itself so they see the moment, then slow ones until two land, then
+ * one that lies first.
  * Nothing here is saved or scored.
  */
 const slow = (index: number, holdMs: number, swingMs: number): Strike => ({
@@ -14,7 +16,7 @@ const slow = (index: number, holdMs: number, swingMs: number): Strike => ({
   stall: null,
 });
 
-/** [hold, swing] of each warm-up blow. Slow at first, near fight speed by the end. */
+/** [hold, swing] of each honest blow. Slow at first, near fight speed by the end. */
 const SHAPE: ReadonlyArray<readonly [number, number]> = [
   [900, 700],
   [700, 640],
@@ -24,17 +26,52 @@ const SHAPE: ReadonlyArray<readonly [number, number]> = [
   [700, 480],
   [900, 460],
   [600, 440],
-  [800, 420],
 ];
 
 export const SPAR_DEMOS = 1;
-export const SPAR_STRIKES: readonly Strike[] = SHAPE.map(([h, s], i) => slow(i, h, s));
 /** A blow counts as learned from Clean upward. */
 export const SPAR_GOOD = 75;
 export const SPAR_GOAL = 2;
+/** Tries at the blow that lies before the lesson moves on. */
+export const SPAR_LIE_TRIES = 3;
+
+export type Lesson = "watch" | "parry" | "lie";
+
+export interface Course {
+  lesson: Lesson;
+  /** Honest blows parried so far. */
+  held: number;
+  /** Blows seen in the current lesson. */
+  seen: number;
+  over: boolean;
+}
+
+export const newCourse = (): Course => ({ lesson: "watch", held: 0, seen: 0, over: false });
+
+/** The next blow of the lesson, or null when there is nothing left to teach. */
+export function sparStrike(c: Course, index: number): Strike | null {
+  if (c.over) return null;
+  if (c.lesson !== "lie") return slow(index, ...SHAPE[Math.min(SHAPE.length - 1, index)]);
+  return { ...slow(index, 1150, 480), feint: { atMs: 320, durMs: FEINT_DURATION_MS } };
+}
+
+/** Fold a warm-up result in. Pure, so the order of the lessons can be tested. */
+export function sparStep(c: Course, score: number): Course {
+  if (c.lesson === "watch") return { ...c, lesson: "parry", seen: 0 };
+  const seen = c.seen + 1;
+  if (c.lesson === "parry") {
+    const held = c.held + (score >= SPAR_GOOD ? 1 : 0);
+    if (held >= SPAR_GOAL || seen >= SHAPE.length - 1) return { lesson: "lie", held, seen: 0, over: false };
+    return { ...c, held, seen };
+  }
+  // Any parry that scores means the lie was waited out.
+  return { ...c, seen, over: score > 0 || seen >= SPAR_LIE_TRIES };
+}
 
 /** What to say after a warm-up blow. */
-export function sparNote(offset: number | null, score: number): string {
+export function sparNote(offset: number | null, score: number, lesson: Lesson = "parry"): string {
+  if (lesson === "lie" && offset !== null && offset < -400) return "That one was a lie. Wait for the flash.";
+  if (lesson === "lie" && score > 0) return "You waited it out.";
   if (offset === null) return "No tap. Touch anywhere as the blade lands.";
   if (score >= 95) return "Dead on.";
   if (score >= SPAR_GOOD) return "That holds.";

@@ -23,6 +23,8 @@ const MOTIF_ROOT: Record<InterludeKind, number> = {
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  /** Everything scheduled ahead goes through here, so it can be cut off. */
+  private cues: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private drone: { gain: GainNode; filter: BiquadFilterNode; stop: () => void } | null = null;
   private muted: boolean;
@@ -58,6 +60,8 @@ export class GameAudio {
         limiter.attack.value = 0.002;
         limiter.release.value = 0.16;
         this.master.connect(limiter).connect(this.ctx.destination);
+        this.cues = this.ctx.createGain();
+        this.cues.connect(this.master);
         const len = this.ctx.sampleRate;
         this.noise = this.ctx.createBuffer(1, len, len);
         const data = this.noise.getChannelData(0);
@@ -68,6 +72,15 @@ export class GameAudio {
     } catch {
       this.ctx = null;
     }
+  }
+
+  /** Cut off every beat, motif and toll that has been scheduled but not heard. */
+  hush(): void {
+    const { ctx, master, cues } = this;
+    if (!ctx || !master || !cues) return;
+    cues.disconnect();
+    this.cues = ctx.createGain();
+    this.cues.connect(master);
   }
 
   /** The page went away: go quiet instead of droning on in the background. */
@@ -399,8 +412,8 @@ export class GameAudio {
     type: OscillatorType = "sine",
     glideTo?: number,
   ): void {
-    const { ctx, master } = this;
-    if (!ctx || !master) return;
+    const { ctx, cues } = this;
+    if (!ctx || !cues) return;
     const t = ctx.currentTime + at;
     const o = ctx.createOscillator();
     o.type = type;
@@ -410,7 +423,7 @@ export class GameAudio {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(level, t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-    o.connect(g).connect(master);
+    o.connect(g).connect(cues);
     o.start(t);
     o.stop(t + decay + 0.05);
   }
@@ -424,9 +437,9 @@ export class GameAudio {
     freq: number,
     freqTo?: number,
   ): void {
-    const { ctx, master } = this;
+    const { ctx, cues } = this;
     const src = this.noiseSource();
-    if (!ctx || !master || !src) return;
+    if (!ctx || !cues || !src) return;
     const t = ctx.currentTime + at;
     const f = ctx.createBiquadFilter();
     f.type = type;
@@ -436,7 +449,7 @@ export class GameAudio {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(level, t + dur * 0.25);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f).connect(g).connect(master);
+    src.connect(f).connect(g).connect(cues);
     src.start(t);
     src.stop(t + dur + 0.05);
   }

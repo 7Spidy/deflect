@@ -18,7 +18,7 @@ import { IDLE_STRIKES, RAISE_MS, STRIKES_PER_RUN } from "../config";
 import { Engine, type EngineOptions, type HoldReason } from "../engine";
 import { generateEncounter, impactOffsetMs } from "../generator";
 import { runScore, type StrikeResult } from "../scoring";
-import { SPAR_DEMOS, SPAR_STRIKES } from "../spar";
+import { newCourse, SPAR_DEMOS, SPAR_GOAL, sparStep, sparStrike } from "../spar";
 import { emptyStagger, type DeathblowResult } from "../stagger";
 
 let clock = 0;
@@ -213,19 +213,88 @@ describe("whole runs", () => {
 });
 
 describe("the warm-up", () => {
-  it("shows the moment first, then plays slow honest blows, and touches nothing else", () => {
+  it("shows the moment, asks for two parries, then lies once, and touches nothing else", () => {
     const onStagger = vi.fn();
     const onRoundEnd = vi.fn();
-    const r = rig({ spar: { strikes: SPAR_STRIKES, demos: SPAR_DEMOS }, onStagger, onRoundEnd });
-    until(() => r.results.length === SPAR_DEMOS);
-    expect(r.results[0].score).toBe(100);
-    until(() => r.starts.length === SPAR_DEMOS + 1);
-    const impact = r.starts[SPAR_DEMOS].at + impactOffsetMs(SPAR_STRIKES[SPAR_DEMOS]);
-    until(() => clock >= impact);
-    r.engine.tap(impact);
-    expect(r.results[SPAR_DEMOS].score).toBe(100);
+    let course = newCourse();
+    const seen: string[] = [];
+    const results: StrikeResult[] = [];
+    const r = rig({
+      spar: { next: (i) => sparStrike(course, i), demos: SPAR_DEMOS },
+      onStagger,
+      onRoundEnd,
+      onResult: (i, res) => {
+        seen.push(course.lesson);
+        results[i] = res;
+        course = sparStep(course, res.score);
+      },
+    });
+    let due = SPAR_DEMOS;
+    while (!r.done && clock < 200_000) {
+      const live = r.starts.at(-1);
+      if (live && live.index === due) {
+        const impact = live.at + impactOffsetMs(sparStrike(course, due)!);
+        if (clock >= impact) {
+          r.engine.tap(impact);
+          due += 1;
+        }
+      }
+      step();
+    }
+    expect(r.done).toBe(true);
+    expect(seen).toEqual(["watch", ...Array<string>(SPAR_GOAL).fill("parry"), "lie"]);
+    expect(results.every((x) => x.score === 100)).toBe(true);
     expect(onStagger).not.toHaveBeenCalled();
     expect(onRoundEnd).not.toHaveBeenCalled();
-    expect(SPAR_STRIKES.every((s) => !s.feint && !s.stall)).toBe(true);
+  });
+
+  it("never traps anyone: it ends however badly it goes", () => {
+    let course = newCourse();
+    let n = 0;
+    while (!course.over && n < 50) {
+      course = sparStep(course, 0);
+      n += 1;
+    }
+    expect(course.over).toBe(true);
+    expect(n).toBeLessThan(14);
+  });
+});
+
+describe("the Deathblow's one slip", () => {
+  const owed = { stagger: { value: 100, brokeAt: 5 }, startIndex: 6 } as const;
+  const markIn = (r: Rig) => {
+    const m = /mark in (-?\d+) ms/.exec(r.engine.debug().phase);
+    return m ? Number(m[1]) : null;
+  };
+
+  it("does not come back by holding the fight", () => {
+    const slips = vi.fn();
+    const r = rig({ ...owed, onDeathblowSlip: slips });
+    until(() => slips.mock.calls.length === 1);
+    r.engine.pause();
+    r.engine.resume();
+    until(() => markIn(r) !== null);
+    until(() => r.blow !== null);
+    expect(r.blow).toMatchObject({ landed: false, slipped: true });
+    expect(slips).toHaveBeenCalledTimes(1);
+  });
+
+  it("a last mark that has gone by is a miss, held or not", () => {
+    const r = rig({ ...owed, slipSpent: true });
+    until(() => (markIn(r) ?? 1) < -100);
+    r.engine.pause();
+    expect(r.blow).toMatchObject({ landed: false });
+  });
+
+  it("holding before any mark costs nothing", () => {
+    const r = rig(owed);
+    until(() => (markIn(r) ?? 9999) < 700);
+    r.engine.pause();
+    r.engine.resume();
+    until(() => (markIn(r) ?? 9999) < 700);
+    const at = clock + markIn(r)!;
+    until(() => clock >= at);
+    r.engine.tap(at);
+    expect(r.blow).toEqual({ offset: 0, landed: true });
   });
 });

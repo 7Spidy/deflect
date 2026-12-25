@@ -18,6 +18,11 @@ export const READ_SPREAD_MS = 40;
 export const STALL_TAIL_MS = 150;
 export const HANG_RANGE_MS = [290, 390] as const;
 export const HANG_JITTER_MS = 12;
+/**
+ * Under the Thin Veil even an honest guardian lies now and then, or the omen
+ * itself would be the lie. Odds per round of a feint, and of a stall.
+ */
+export const HONEST_LIE_CHANCE = 0.22;
 
 const DATED = /^deflect:(\d{4}-\d{2}-\d{2})$/;
 

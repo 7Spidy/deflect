@@ -12,6 +12,7 @@ import { staggerTrack, type DeathblowResult, type StaggerState } from "@/game/st
 import LeaveDialog from "./LeaveDialog";
 import RoundBar from "./RoundBar";
 import StaggerBar from "./StaggerBar";
+import { guardBack } from "./guardBack";
 import { bindTaps } from "./tapSurface";
 import { MuteToggle } from "./ui";
 
@@ -23,6 +24,8 @@ export interface EncounterProps {
   /** The Deathblow, if this run already played it. */
   initialDeathblow: DeathblowResult | null;
   attempts: number[];
+  /** The Deathblow's slip was spent before the player left (daily only). */
+  slipSpent: boolean;
   debug: boolean;
   audio: GameAudio;
   muted: boolean;
@@ -31,6 +34,7 @@ export interface EncounterProps {
   onResult: (index: number, result: StrikeResult) => void;
   onVoid: (index: number, attempts: number[]) => void;
   onDeathblow: (result: DeathblowResult) => void;
+  onSlip: () => void;
   onComplete: (results: StrikeResult[], deathblow: DeathblowResult | null) => void;
   /** The player left the fight. Daily progress is already saved by onResult/onVoid. */
   onCancel: () => void;
@@ -58,32 +62,6 @@ interface PhaseCard {
   line: string;
   rgb: readonly [number, number, number];
   leaving: boolean;
-}
-
-/**
- * One history entry for the whole fight, so the phone's back gesture asks
- * instead of leaving. Counted, because React may mount a fight twice in a row.
- */
-let fights = 0;
-const inFight = () => (window.history.state as { fight?: boolean } | null)?.fight === true;
-function guardBack(onBack: () => void): () => void {
-  const arm = () => {
-    if (!inFight()) window.history.pushState({ fight: true }, "");
-  };
-  const onPopState = () => {
-    arm();
-    onBack();
-  };
-  fights += 1;
-  arm();
-  window.addEventListener("popstate", onPopState);
-  return () => {
-    fights -= 1;
-    window.removeEventListener("popstate", onPopState);
-    window.setTimeout(() => {
-      if (fights === 0 && inFight()) window.history.back();
-    }, 0);
-  };
 }
 
 /** Consecutive True deflects ending at the last entry. */
@@ -194,6 +172,7 @@ export default function Encounter(props: EncounterProps) {
       priorTrueStreak: trailingTrue(p.initialResults),
       stagger: staggerTrack(p.initialResults),
       deathblow: p.initialDeathblow,
+      slipSpent: p.slipSpent,
       reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       audio: p.audio,
       onStrikeStart: (index) => {
@@ -238,6 +217,7 @@ export default function Encounter(props: EncounterProps) {
         setVoided(true);
         propsRef.current.onVoid(index, attempts);
       },
+      onPause: () => setStaggered(false),
       onHeld: (reason) => {
         setVoided(false);
         heldRef.current = true;
@@ -254,6 +234,7 @@ export default function Encounter(props: EncounterProps) {
       },
       onDeathblowSlip: () => {
         setFeedback({ id: ++feedbackId, title: "Slip", detail: "One more beat", tone: "text-ash" });
+        propsRef.current.onSlip();
       },
       onDeathblow: (result) => {
         blow = result;
@@ -376,9 +357,27 @@ export default function Encounter(props: EncounterProps) {
 
   const { boss, mode } = props;
 
+  // One region that is always there: readers skip a live region born with its words.
+  const spoken = staggered
+    ? `Staggered. Strike on the ${deathblowBeat()}.`
+    : held
+      ? "The fight waits. Tap when you are ready."
+      : phaseCard
+        ? `Phase two. ${phaseCard.line}`
+        : banner
+          ? `Round ${banner.round} of ${ROUNDS_PER_RUN}, average ${banner.avg}.${banner.next ? ` Next, ${banner.next.name}: ${banner.next.hint}.` : ""}`
+          : voided
+            ? "That strike is void and will come again, changed."
+            : feedback
+              ? `${feedback.title}, ${feedback.detail}`
+              : "";
+
   return (
     <div ref={surfaceRef} className="game-surface fixed inset-0 z-10 flex justify-center bg-ink">
       <div className="relative h-dvh w-[min(100vw,50dvh)] overflow-hidden">
+        <p className="sr-only" role="status" aria-live="polite">
+          {spoken}
+        </p>
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />
 
         <div className="hud-scrim pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-14 pt-[max(env(safe-area-inset-top),0.9rem)] pb-10">
@@ -415,7 +414,7 @@ export default function Encounter(props: EncounterProps) {
             className={`pointer-events-none absolute inset-x-0 top-[40%] flex flex-col items-center text-center transition-opacity duration-300 [text-shadow:0_1px_10px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.9)] ${
               banner.leaving ? "opacity-0" : "opacity-100"
             }`}
-            aria-live="polite"
+            aria-hidden="true"
           >
             <p className="fade-in font-display text-xl tracking-[0.22em] text-gold-bright uppercase">
               Round {banner.round} of {ROUNDS_PER_RUN}
@@ -435,7 +434,7 @@ export default function Encounter(props: EncounterProps) {
         {staggered && (
           <div
             className="pointer-events-none absolute inset-x-0 top-[40%] flex flex-col items-center px-6 text-center [text-shadow:0_1px_10px_rgba(0,0,0,0.95)]"
-            aria-live="assertive"
+            aria-hidden="true"
           >
             <p className="fade-in font-display text-3xl font-bold tracking-[0.2em] text-blood uppercase">Staggered</p>
             <p className="fade-in mt-1 text-xl text-bone italic">Strike on the {deathblowBeat()}.</p>
@@ -448,7 +447,7 @@ export default function Encounter(props: EncounterProps) {
             className={`pointer-events-none absolute inset-x-0 top-[40%] flex flex-col items-center px-6 text-center [text-shadow:0_1px_10px_rgba(0,0,0,0.95)] transition-opacity duration-300 ${
               phaseCard.leaving ? "opacity-0" : "opacity-100"
             }`}
-            aria-live="polite"
+            aria-hidden="true"
           >
             <p className="fade-in font-display text-base tracking-[0.3em] text-ash uppercase">Phase two</p>
             <p
@@ -462,7 +461,7 @@ export default function Encounter(props: EncounterProps) {
 
         <div
           className="pointer-events-none absolute inset-x-0 top-[83%] flex flex-col items-center text-center"
-          aria-live="polite"
+          aria-hidden="true"
         >
           {feedback && (
             <div key={feedback.id} className={`feedback-pop ${feedback.tone}`}>
@@ -477,15 +476,14 @@ export default function Encounter(props: EncounterProps) {
               That strike is void and will come again, changed.
             </p>
           )}
-          {intro && (
-            <div className="fade-in px-5">
-              <h2 className="font-display text-2xl font-bold tracking-[0.12em] text-gold-bright uppercase">
-                {boss.name}
-              </h2>
-              <p className="mt-1 text-xl leading-snug text-bone italic">{boss.epitaph}</p>
-            </div>
-          )}
         </div>
+
+        {intro && (
+          <div className="fade-in pointer-events-none absolute inset-x-0 top-[81.5%] bottom-[max(env(safe-area-inset-bottom),0.25rem)] flex flex-col justify-center px-5 text-center">
+            <h2 className="font-display text-2xl leading-tight font-bold tracking-[0.1em] text-gold-bright uppercase">{boss.name}</h2>
+            <p className="mt-1 text-lg leading-tight text-bone italic">{boss.epitaph}</p>
+          </div>
+        )}
 
         {props.debug && (
           <pre

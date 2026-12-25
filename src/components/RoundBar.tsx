@@ -35,8 +35,10 @@ export default function RoundBar({
   return (
     <div className="flex w-full flex-col items-center gap-1.5">
       <p className="text-center font-display text-base font-semibold tracking-[0.16em] whitespace-nowrap text-bone uppercase">
-        {practice ? "Practice · " : ""}Round {round} of {ROUNDS_PER_RUN}
-        <span className="sr-only"> against {boss.name}</span>
+        Round {round} of {ROUNDS_PER_RUN}
+        <span className="sr-only">
+          {practice ? ", practice," : ""} against {boss.name}
+        </span>
       </p>
       <ol className="flex w-full max-w-[17rem] gap-1.5" aria-label="Rounds">
         {Array.from({ length: ROUNDS_PER_RUN }, (_, r) => (

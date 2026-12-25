@@ -1,8 +1,8 @@
 import type { Boss } from "./bosses";
-import { roundOf, STRIKES_PER_ROUND } from "./config";
-import { generateEncounter } from "./generator";
+import { RAISE_MS, roundOf, STRIKES_PER_ROUND } from "./config";
+import { generateEncounter, impactOffsetMs, type Strike } from "./generator";
 import { MOVES, planDay } from "./moves";
-import { biasOf, runScore, type StrikeResult } from "./scoring";
+import { runScore, type StrikeResult } from "./scoring";
 
 /**
  * The one thing that would have helped most, in a sentence. Each habit is
@@ -21,6 +21,23 @@ export interface Reading {
   worst: RoundLine;
 }
 
+/** Taps this soon after a false start began (reaction time included) were drawn by it. */
+const DRAWN_MS: readonly [number, number] = [90, 560];
+
+function drawnBy(s: Strike | undefined, offset: number): "feint" | "stall" | null {
+  if (!s) return null;
+  const at = impactOffsetMs(s) + offset - RAISE_MS;
+  if (s.feint && at >= s.feint.atMs + DRAWN_MS[0] && at <= s.feint.atMs + DRAWN_MS[1] && at < s.holdMs) return "feint";
+  if (s.stall && offset < -60 && at >= s.holdMs + 90) return "stall";
+  return null;
+}
+
+function median(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const v = [...values].sort((a, b) => a - b);
+  return v[Math.floor(v.length / 2)];
+}
+
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
 export function readRun(results: readonly StrikeResult[], seed: string, boss: Boss): Reading | null {
@@ -33,11 +50,14 @@ export function readRun(results: readonly StrikeResult[], seed: string, boss: Bo
   const hung: StrikeResult[] = [];
   const silent: StrikeResult[] = [];
   const rest: StrikeResult[] = [];
+  // Someone early on everything is early, not fooled: the median says which.
+  const lean = median(results.flatMap((r) => (r.offset === null ? [] : [r.offset])));
+  const habit = lean <= -150;
   results.forEach((r, i) => {
-    const s = strikes[i];
+    const by = r.offset === null || habit ? null : drawnBy(strikes[i], r.offset);
     if (r.offset === null) silent.push(r);
-    else if (s?.feint && r.offset < -s.swingMs) lied.push(r);
-    else if (s?.stall && r.offset < -60) hung.push(r);
+    else if (by === "feint") lied.push(r);
+    else if (by === "stall") hung.push(r);
     else rest.push(r);
   });
 
@@ -53,12 +73,15 @@ export function readRun(results: readonly StrikeResult[], seed: string, boss: Bo
   const best = rounds.reduce((a, b) => (b.avg > a.avg ? b : a));
   const worst = rounds.reduce((a, b) => (b.avg < a.avg ? b : a));
 
-  const bias = biasOf(rest);
-  const lean = Math.round(Math.abs(bias.meanSigned));
-  // What a steady lean cost: the points its size takes off every tap it shifted.
-  const leanCost = lean >= 15 ? bias.count * lean * 0.35 : 0;
+  const ms = Math.round(Math.abs(lean));
+  // What the lean cost: the points its size takes off every tap it shifted.
+  // Taps that scatter to both sides have no lean, whatever the middle one says.
+  const taps = results.filter((r) => r.offset !== null);
+  const sameSide = taps.filter((r) => Math.sign(r.offset ?? 0) === Math.sign(lean)).length;
+  const leans = ms >= 15 && sameSide >= taps.length * 0.7;
+  const leanCost = leans ? Math.min(lost(rest), rest.length * ms * 0.35) : 0;
   const options: Array<[cost: number, line: string]> = [
-    [lost(silent), `${silent.length} ${silent.length === 1 ? "blow" : "blows"} went unanswered. Any tap beats none.`],
+    [lost(silent), `${silent.length} ${silent.length === 1 ? "blow" : "blows"} went unanswered. Tap even when unsure: a near miss still scores.`],
     [lost(lied), `False starts drew you ${times(lied.length)}. The edge flashes only when the blow is real.`],
     [
       lost(hung),
@@ -68,9 +91,9 @@ export function readRun(results: readonly StrikeResult[], seed: string, boss: Bo
     ],
     [
       leanCost,
-      bias.meanSigned < 0
-        ? `You tap ${lean} ms early on average. Let the steel touch first.`
-        : `You tap ${lean} ms late on average. Go a touch sooner.`,
+      lean < 0
+        ? `You tend to tap ${ms} ms early. Let the steel touch first.`
+        : `You tend to tap ${ms} ms late. Go a touch sooner.`,
     ],
   ];
   const [cost, line] = options.reduce((a, b) => (b[0] > a[0] ? b : a));

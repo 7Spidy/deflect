@@ -5,13 +5,14 @@ import type { GameAudio } from "@/game/audio";
 import type { Boss } from "@/game/bosses";
 import { rulesInBrief } from "@/game/copy";
 import { Engine } from "@/game/engine";
-import { SPAR_DEMOS, SPAR_GOAL, SPAR_GOOD, SPAR_STRIKES, sparNote } from "@/game/spar";
+import { newCourse, SPAR_DEMOS, SPAR_GOAL, SPAR_GOOD, sparNote, sparStep, sparStrike, type Lesson } from "@/game/spar";
 import { emptyStagger } from "@/game/stagger";
+import { guardBack } from "./guardBack";
 import { bindTaps } from "./tapSurface";
 
 /**
  * The first lesson, on the real blade: one blow shown, then slow ones until two
- * parries hold. Nothing counts. The rules that are left fit in three lines.
+ * parries hold, then one that lies. Nothing counts. The rest fits in three lines.
  */
 export default function Spar({
   boss,
@@ -19,33 +20,40 @@ export default function Spar({
   audio,
   doneLabel,
   onDone,
+  onLeave,
 }: {
   boss: Boss;
   seed: string;
   audio: GameAudio;
   doneLabel: string;
   onDone: () => void;
+  /** The phone's back gesture: to the title, not off the site. */
+  onLeave: () => void;
 }) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [lesson, setLesson] = useState<"watch" | "try">("watch");
+  const [lesson, setLesson] = useState<Lesson>("watch");
   const [note, setNote] = useState<{ id: number; text: string; ms: string; good: boolean } | null>(null);
   const [good, setGood] = useState(0);
   const [learned, setLearned] = useState(false);
+  const leaveRef = useRef(onLeave);
+  useEffect(() => {
+    leaveRef.current = onLeave;
+  });
 
   useEffect(() => {
     const surface = surfaceRef.current;
     const canvas = canvasRef.current;
     if (!surface || !canvas) return;
-    let hits = 0;
+    let course = newCourse();
     let ended = false;
+    let timer = 0;
     const finish = () => {
       if (ended) return;
       ended = true;
       engine.pause();
       setLearned(true);
     };
-    const timers: number[] = [];
     const engine = new Engine({
       canvas,
       boss,
@@ -56,24 +64,23 @@ export default function Spar({
       deathblow: null,
       reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       audio,
-      spar: { strikes: SPAR_STRIKES, demos: SPAR_DEMOS },
-      onStrikeStart: (i) => {
-        setLesson(i < SPAR_DEMOS ? "watch" : "try");
+      spar: { next: (i) => sparStrike(course, i), demos: SPAR_DEMOS },
+      onStrikeStart: () => {
+        setLesson(course.lesson);
         setNote(null);
       },
       onResult: (i, r) => {
-        if (i < SPAR_DEMOS) {
+        const { lesson: was } = course;
+        course = sparStep(course, r.score);
+        setGood(course.held);
+        if (was === "watch") {
           setNote({ id: i, text: "There. That instant.", ms: "", good: true });
           return;
         }
-        const held = r.score >= SPAR_GOOD;
-        if (held) {
-          hits += 1;
-          setGood(hits);
-        }
         const ms = r.offset === null ? "" : `${Math.round(Math.abs(r.offset))} ms ${r.offset < 0 ? "early" : "late"}`;
-        setNote({ id: i, text: sparNote(r.offset, r.score), ms, good: held });
-        if (hits >= SPAR_GOAL) timers.push(window.setTimeout(finish, 1300));
+        const well = was === "lie" ? r.score > 0 : r.score >= SPAR_GOOD;
+        setNote({ id: i, text: sparNote(r.offset, r.score, was), ms, good: well });
+        if (course.over) timer = window.setTimeout(finish, 1500);
       },
       onVoid: () => undefined,
       onComplete: finish,
@@ -89,8 +96,10 @@ export default function Spar({
     );
     const observer = new ResizeObserver(() => engine.resize());
     observer.observe(canvas);
+    const releaseBack = guardBack(() => leaveRef.current());
     return () => {
-      timers.forEach((t) => window.clearTimeout(t));
+      window.clearTimeout(timer);
+      releaseBack();
       unbind();
       observer.disconnect();
       engine.destroy();
@@ -101,21 +110,32 @@ export default function Spar({
     <div ref={surfaceRef} className="game-surface fixed inset-0 z-10 flex justify-center bg-ink">
       <div className="relative h-dvh w-[min(100vw,50dvh)] overflow-hidden">
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />
-        <div className="hud-scrim absolute inset-x-0 top-0 px-6 pt-[max(env(safe-area-inset-top),1rem)] pb-12 text-center">
-          <p className="font-display text-base tracking-[0.2em] text-ash uppercase">First, a warm-up</p>
+        <div className="hud-scrim absolute inset-x-0 top-0 px-4 pt-[max(env(safe-area-inset-top),0.5rem)] pb-12">
+          <div className="flex min-h-12 items-center justify-between">
+            <p className="font-display text-base tracking-[0.16em] text-ash uppercase">Warm-up</p>
+            {!learned && (
+              <button type="button" className="btn btn-quiet px-3" onClick={onDone} data-notap>
+                Skip
+              </button>
+            )}
+          </div>
           {!learned && (
-            <p className="mt-2 text-2xl leading-snug text-bone" aria-live="polite">
-              {lesson === "watch" ? (
-                "Watch the blade fall."
-              ) : (
+            <p className="mt-1 text-center text-2xl leading-snug text-bone" aria-live="polite">
+              {lesson === "watch" && "Watch the blade fall."}
+              {lesson === "parry" && (
                 <>
                   Tap the instant it meets the <span className="text-gold-bright">gold line</span>.
                 </>
               )}
+              {lesson === "lie" && (
+                <>
+                  This one lies first. Wait until the edge <span className="text-gold-bright">flashes</span>.
+                </>
+              )}
             </p>
           )}
-          {!learned && lesson === "try" && (
-            <p className="mt-2 flex justify-center gap-2" role="img" aria-label={`${good} of ${SPAR_GOAL} parries`}>
+          {!learned && lesson === "parry" && (
+            <p className="mt-3 flex justify-center gap-3" role="img" aria-label={`${good} of ${SPAR_GOAL} parries`}>
               {Array.from({ length: SPAR_GOAL }, (_, i) => (
                 <span
                   key={i}
@@ -129,19 +149,11 @@ export default function Spar({
         {!learned && note && (
           <div
             key={note.id}
-            className={`feedback-pop pointer-events-none absolute inset-x-0 top-[83%] px-5 text-center ${note.good ? "text-gold-bright" : "text-ember"}`}
+            className={`feedback-pop pointer-events-none absolute inset-x-0 top-[82%] px-5 text-center ${note.good ? "text-gold-bright" : "text-ember"}`}
             aria-live="polite"
           >
-            {note.ms && <p className="font-display text-2xl font-bold tracking-[0.08em] tabular-nums">{note.ms}</p>}
+            {note.ms && <p className="font-display text-2xl leading-tight font-bold tracking-[0.08em] tabular-nums">{note.ms}</p>}
             <p className="text-xl leading-snug text-bone">{note.text}</p>
-          </div>
-        )}
-
-        {!learned && (
-          <div className="absolute inset-x-0 bottom-[max(env(safe-area-inset-bottom),0.25rem)] flex justify-center" data-notap>
-            <button type="button" className="btn btn-quiet" onClick={onDone}>
-              Skip
-            </button>
           </div>
         )}
 

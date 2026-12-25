@@ -165,7 +165,7 @@ export default function Results(props: ResultsProps) {
   const day = mode === "daily" ? planDay(seed, boss) : null;
   const streak = mode === "daily" && stats ? liveStreak(stats, date) : 0;
   const best = mode === "daily" && stats ? stats.bestScore : null;
-  const newBest = best !== null && stats !== null && stats.played > 1 && best === score && score > 0;
+  const newBest = stats?.freshBest === true && best === score;
   const blow = props.deathblow;
   const blowMs = blow?.offset === null || blow?.offset === undefined ? null : Math.round(Math.abs(blow.offset));
 
@@ -201,10 +201,7 @@ export default function Results(props: ResultsProps) {
           </p>
         </section>
 
-        <section aria-label="Timing" className="w-full">
-          <Timeline results={results} />
-          {reading && <p className="mt-2 text-xl leading-snug text-bone">{reading.advice}</p>}
-        </section>
+        {reading && <p className="px-2 text-xl leading-snug text-bone">{reading.advice}</p>}
 
         {streak > 0 && (
           <section aria-label="Records" className="flex justify-center divide-x divide-gold/30 border-y border-gold/25 py-2 text-lg text-ash">
@@ -219,6 +216,20 @@ export default function Results(props: ResultsProps) {
             )}
           </section>
         )}
+
+        {mode === "daily" && (
+          <ShareActions
+            puzzle={puzzle}
+            bossName={boss.name}
+            results={results}
+            omen={day?.omen.name}
+            deathblow={blow}
+          />
+        )}
+
+        <section aria-label="Timing" className="w-full">
+          <Timeline results={results} />
+        </section>
 
         <section aria-label="Summary" className="flex flex-col gap-0.5 text-lg text-ash">
           <p className="text-bone tabular-nums">{tierLine(results)}</p>
@@ -236,27 +247,18 @@ export default function Results(props: ResultsProps) {
           )}
         </section>
 
-        <div className="flex flex-col items-center gap-3">
-          {mode === "daily" && <ShareActions
-              puzzle={puzzle}
-              bossName={boss.name}
-              results={results}
-              omen={day?.omen.name}
-              deathblow={blow}
-            />}
-          <div className="flex flex-wrap justify-center gap-3">
-            <button type="button" className={mode === "practice" ? "btn btn-primary" : "btn"} onClick={props.onPractice}>
-              {mode === "practice" ? "Practice again" : "Practice"}
+        <div className="flex flex-wrap justify-center gap-3">
+          <button type="button" className={mode === "practice" ? "btn btn-primary" : "btn"} onClick={props.onPractice}>
+            {mode === "practice" ? "Practice again" : "Practice"}
+          </button>
+          {mode === "practice" && props.hasDailyResult && (
+            <button type="button" className="btn" onClick={props.onShowDaily}>
+              Today&apos;s result
             </button>
-            {mode === "practice" && props.hasDailyResult && (
-              <button type="button" className="btn" onClick={props.onShowDaily}>
-                Today&apos;s result
-              </button>
-            )}
-            <button type="button" className="btn" onClick={props.onStats}>
-              Records
-            </button>
-          </div>
+          )}
+          <button type="button" className="btn" onClick={props.onStats}>
+            Records
+          </button>
         </div>
 
         <details className="w-full max-w-sm text-left">
