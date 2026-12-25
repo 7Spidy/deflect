@@ -25,23 +25,23 @@ function shuffled<T>(cards: readonly T[], rng: () => number): T[] {
   return out;
 }
 
-/** One deck in order: no neighbours alike, and its last card fixed by its number alone. */
-function deck<T>(name: string, n: number, cards: readonly T[]): T[] {
-  const rng = seededRng(`almanac|${name}|${n}`);
-  let out = shuffled(cards, rng);
-  for (let tries = 0; tries < 50 && out.some((c, i) => i > 0 && c === out[i - 1]); tries++) out = shuffled(cards, rng);
-  return out;
+/** The card that closes deck `n`: fixed by its number alone, so the next deck can look back. */
+function closing<T>(name: string, n: number, cards: readonly T[]): number {
+  return Math.floor(seededRng(`almanac|${name}|${n}|last`)() * cards.length);
 }
 
-/** Card number `i` of an endless run of shuffled decks. */
+/** Card number `i` of an endless run of shuffled decks. No neighbours alike, across the seams too. */
 export function dealt<T>(name: string, i: number, cards: readonly T[]): T {
   const size = cards.length;
   const n = Math.floor(i / size);
-  const now = deck(name, n, cards);
-  // The seam: if this deck opens as the last one closed, move that card one back or more.
-  if (n > 0 && size > 2 && now[0] === deck(name, n - 1, cards)[size - 1]) {
-    const k = now.findIndex((c, j) => j > 0 && j < size - 1 && c !== now[0] && now[j + 1] !== now[0] && (j < 2 || now[j - 1] !== now[0]));
-    if (k > 0) [now[0], now[k]] = [now[k], now[0]];
+  const before = n > 0 ? cards[closing(name, n - 1, cards)] : null;
+  const last = closing(name, n, cards);
+  const rest = cards.filter((_, k) => k !== last);
+  const rng = seededRng(`almanac|${name}|${n}`);
+  let deck: T[] = [];
+  for (let tries = 0; tries < 200; tries++) {
+    deck = [...shuffled(rest, rng), cards[last]];
+    if (deck[0] !== before && deck.every((c, k) => k === 0 || c !== deck[k - 1])) break;
   }
-  return now[i - n * size];
+  return deck[i - n * size];
 }

@@ -3,6 +3,9 @@ import type { InterludeKind } from "./bosses";
 import { BEAT_LAND as BEAT_AT, PHASE_PEAK as PHASE_AT } from "./arena";
 import { motifNotes, type Move } from "./moves";
 
+/** A pentatonic climb, in semitones, for Trues in a row. */
+const TRUE_STEPS = [0, 2, 4, 7, 9, 12] as const;
+
 /** Root note of each guardian's motif (Hz). Low and different per guardian. */
 const MOTIF_ROOT: Record<InterludeKind, number> = {
   coins: 220,
@@ -238,6 +241,19 @@ export class GameAudio {
       src.start(t);
       src.stop(t + 0.07);
     }
+  }
+
+  /**
+   * A True parry: the clang, and over it two clear struck notes that nothing
+   * else in the game makes. They climb a step with every True in a row.
+   */
+  trueStrike(streak: number): void {
+    this.clang(100);
+    const step = TRUE_STEPS[Math.min(TRUE_STEPS.length, Math.max(1, streak)) - 1];
+    const f = 880 * Math.pow(2, step / 12);
+    this.tone(f, 0.02, 0.16, 0.9, "triangle");
+    this.tone(f * 1.5, 0.095, 0.13, 1.2, "triangle");
+    this.tone(f * 3, 0.095, 0.035, 0.7);
   }
 
   /** A blow that was not answered. */

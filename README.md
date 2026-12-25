@@ -60,7 +60,8 @@ Once January has begun nobody can be dealt a `FIRST_SHAPE` day, and that branch 
 From `NEW_RULES_FROM`: no swing is shorter than
 `READ_SWING_MS`, a stall always leaves `STALL_TAIL_MS` after it lets go, and every hang
 in one night lasts the same beat, so the first teaches the rest. Under the Thin Veil even an
-honest guardian lies now and then.
+honest guardian lies now and then. Each guardian also has its own `now` ranges in
+`bosses.ts`: scores and Deathblow odds fall steadily from Monday to Sunday.
 
 On every date the blade's edge catches the light when a real swing begins (and when a
 stall lets go), and never on a feint. The guardian's body still gives nothing away.
@@ -68,8 +69,12 @@ stall lets go), and never on a feint. The guardian's body still gives nothing aw
 ## Holding, waiting and coming back
 
 - A tap while the blade is still going up spends nothing.
+- A tap up to `LATE_ANSWER_MS` after impact scores nothing but is told how late it was.
 - Pausing, a call or a hidden tab voids the strike in flight, but a blade that has
-  already landed counts: holding the fight never takes a miss back.
+  already landed counts: holding the fight never takes a miss back. After `FREE_VOIDS`
+  pauses mid-blow in one fight, the next one counts as unanswered; a call or a hidden tab
+  never does. A voided lie comes back as a lie only half the time.
+- A fight that lost only its Deathblow (the phone died) counts once its day is over.
 - After a hidden tab, a turned phone or `IDLE_STRIKES` unanswered blows, the fight waits
   for a tap before it goes on. The browser's back gesture asks before leaving.
 - A fight begun before midnight can be finished until 3 AM and counts for its own date.
@@ -78,10 +83,10 @@ stall lets go), and never on a feint. The guardian's body still gives nothing aw
 
 ## Stagger and the Deathblow
 
-Good deflects fill the guardian's stagger meter (True +10, Clean +8, Glancing +3,
+Good deflects fill the guardian's stagger meter (True +12, Clean +8, Glancing +3,
 Grazed -3, a miss -12), and after every round it catches its breath and takes back a
-third of whatever is there. So the meter follows the last few rounds: nothing banked
-early wins the fight, and a bad start can be fought back. After the last blow the meter
+half of whatever is there, and the last round weighs half as much again. So the meter follows the last few rounds: nothing banked
+early wins the fight, and a perfect last round wins it from nothing. After the last blow the meter
 is weighed once. At `STAGGER_MARK` (60, the two notches on the bar) or more, the guardian
 slumps, three heartbeats count down (500 ms apart) while a ring closes on the guard line,
 and one tap on the third beat (within 90 ms) lands the Deathblow. One slip is forgiven: a
@@ -99,6 +104,7 @@ ten, then the Deathblow mark and the day's omen in the header:
 
 ```
 Dflect Everywhere #12 · A (88) · Blood Moon
+vs Mother Marrow. One tap per sword strike.
 🟡🟢🟢🟠🟢🟡🟢🟢🟡🟢 ⚔️
 Avg 41ms off, leaning early
 ```

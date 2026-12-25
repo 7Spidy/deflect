@@ -84,6 +84,8 @@ export interface Boss {
     newOne?: readonly MoveId[];
     newTwo?: readonly MoveId[];
   };
+  /** Its reach and its lies from the new rules on (see rules.ts): a true climb from Monday to Sunday. */
+  now: { holdMs: Range; swingMs: Range; feint: number; stall: number };
   phaseTwo: { line: string; eye: Rgb };
   interlude: Interlude;
   look: {
@@ -104,6 +106,7 @@ export const BOSSES: readonly Boss[] = [
     feintRoundChance: 0,
     stallRoundChance: 0,
     moves: { one: ["measured", "linger", "quicken"], two: ["quicken", "rush", "linger"], newTwo: ["grave"] },
+    now: { holdMs: [300, 700], swingMs: [380, 450], feint: 0, stall: 0 },
     phaseTwo: { line: "The toll doubles.", eye: [255, 96, 48] },
     interlude: { kind: "coins", rgb: [255, 176, 80], from: [0.25, 0.745] },
     look: { kind: "keeper", eye: [255, 170, 80] },
@@ -128,6 +131,7 @@ export const BOSSES: readonly Boss[] = [
     feintRoundChance: 0,
     stallRoundChance: 0,
     moves: { one: ["measured", "quicken", "rush"], two: ["flurry", "rush", "quicken"], newTwo: ["echo"] },
+    now: { holdMs: [200, 700], swingMs: [330, 390], feint: 0, stall: 0 },
     phaseTwo: { line: "The briar pulls tight.", eye: [226, 255, 84] },
     interlude: { kind: "thorns", rgb: [150, 200, 90] },
     look: { kind: "knight", eye: [190, 230, 120] },
@@ -156,6 +160,7 @@ export const BOSSES: readonly Boss[] = [
     feintRoundChance: 0,
     stallRoundChance: 0.5,
     moves: { one: ["linger", "measured", "heavy"], two: ["lull", "heavy", "linger"], newOne: ["grave"], newTwo: ["grave"] },
+    now: { holdMs: [600, 1800], swingMs: [330, 410], feint: 0, stall: 0.4 },
     phaseTwo: { line: "Dusk gives way to night.", eye: [128, 104, 255] },
     interlude: { kind: "stars", rgb: [186, 176, 255], from: [0.5, 0.12] },
     look: { kind: "warden", eye: [170, 160, 255] },
@@ -192,6 +197,7 @@ export const BOSSES: readonly Boss[] = [
     feintRoundChance: 0.25,
     stallRoundChance: 0.25,
     moves: { one: ["waver", "measured", "unruly"], two: ["unruly", "waver", "flurry"], newOne: ["echo"], newTwo: ["echo"] },
+    now: { holdMs: [150, 1300], swingMs: [300, 420], feint: 0.3, stall: 0.25 },
     phaseTwo: { line: "The confessions turn on each other.", eye: [255, 54, 54] },
     interlude: { kind: "candles", rgb: [255, 140, 80] },
     look: { kind: "twins", eye: [255, 120, 90] },
@@ -214,6 +220,7 @@ export const BOSSES: readonly Boss[] = [
     feintRoundChance: 0.6,
     stallRoundChance: 0.2,
     moves: { one: ["measured", "linger", "lull"], two: ["lull", "waver", "heavy"], newTwo: ["echo"] },
+    now: { holdMs: [400, 1300], swingMs: [300, 390], feint: 0.55, stall: 0.3 },
     phaseTwo: { line: "The dead answer the bell.", eye: [176, 255, 236] },
     interlude: { kind: "bell", rgb: [120, 230, 210], from: [0.826, 0.225] },
     look: { kind: "caller", eye: [120, 230, 210] },
@@ -245,6 +252,7 @@ export const BOSSES: readonly Boss[] = [
     feintRoundChance: 0.3,
     stallRoundChance: 0.35,
     moves: { one: ["heavy", "lull", "linger"], two: ["lull", "rush", "heavy"], newTwo: ["grave"] },
+    now: { holdMs: [800, 2200], swingMs: [290, 340], feint: 0.4, stall: 0.5 },
     phaseTwo: { line: "Something old cracks open.", eye: [214, 240, 110] },
     interlude: { kind: "roots", rgb: [228, 216, 180] },
     look: { kind: "mother", eye: [240, 225, 170] },
@@ -276,6 +284,7 @@ export const BOSSES: readonly Boss[] = [
     feintRoundChance: 0.4,
     stallRoundChance: 0.4,
     moves: { one: ["measured", "waver", "heavy", "rush"], two: ["unruly", "flurry", "lull", "rush"], newTwo: ["echo", "grave"] },
+    now: { holdMs: [200, 2400], swingMs: [280, 390], feint: 0.6, stall: 0.6 },
     phaseTwo: { line: "The dark leans closer.", eye: [140, 165, 255] },
     // One dead candle in the crown catches, gutters and dies after every round.
     interlude: {

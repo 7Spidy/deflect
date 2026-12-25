@@ -377,14 +377,17 @@ export function roundRanges(boss: Boss, day: DayPlan, round: number): RoundRange
   const two = isPhaseTwo(round);
   const sw = o.swingScale * (two ? PHASE_TWO_SWING : 1);
   const deceit = o.deceitScale * (two ? PHASE_TWO_DECEIT : 1);
-  const honest = boss.feintRoundChance === 0 && boss.stallRoundChance === 0;
+  const b = day.fair
+    ? boss.now
+    : { holdMs: boss.holdMs, swingMs: boss.swingMs, feint: boss.feintRoundChance, stall: boss.stallRoundChance };
+  const honest = b.feint === 0 && b.stall === 0;
   const base = day.fair && honest && o.id === "thinVeil" ? HONEST_LIE_CHANCE : 0;
-  const swing: Range = [Math.round(boss.swingMs[0] * sw), Math.round(boss.swingMs[1] * sw)];
+  const swing: Range = [Math.round(b.swingMs[0] * sw), Math.round(b.swingMs[1] * sw)];
   return {
-    hold: [Math.round(boss.holdMs[0] * o.holdScale), Math.round(boss.holdMs[1] * o.holdScale)],
+    hold: [Math.round(b.holdMs[0] * o.holdScale), Math.round(b.holdMs[1] * o.holdScale)],
     swing: day.fair ? readableSwing(swing[0], swing[1]) : swing,
-    feintChance: clamp01(Math.max(boss.feintRoundChance, base) * deceit),
-    stallChance: clamp01(Math.max(boss.stallRoundChance, base) * deceit),
+    feintChance: clamp01(Math.max(b.feint, base) * deceit),
+    stallChance: clamp01(Math.max(b.stall, base) * deceit),
   };
 }
 

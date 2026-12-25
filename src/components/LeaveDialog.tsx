@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { FREE_VOIDS } from "@/game/config";
+import { numberWord } from "@/game/copy";
 
 /**
  * Confirm leaving a fight. The safe button takes focus first. Escape and the
@@ -9,10 +11,13 @@ import { useEffect, useRef } from "react";
  */
 export default function LeaveDialog({
   mode,
+  blow,
   onKeep,
   onLeave,
 }: {
   mode: "daily" | "practice";
+  /** What pausing did to the blow that was in the air, if there was one. */
+  blow: "void" | "last" | "counted" | null;
   onKeep: () => void;
   onLeave: () => void;
 }) {
@@ -62,9 +67,10 @@ export default function LeaveDialog({
           Leave the fight?
         </h2>
         <p id="leave-body" className="mt-3 text-xl leading-snug text-bone">
-          {mode === "daily"
-            ? "Your rounds are saved. The strike in flight is void and will return, changed."
-            : "Practice is not saved."}
+          {mode === "daily" ? "Your rounds are saved." : "Practice is not saved."}
+          {blow === "void" && " The strike in flight is void and will return, changed."}
+          {blow === "last" && " The strike in flight is void and will return, changed. It is the last one you can step out of."}
+          {blow === "counted" && ` You have stepped out of ${numberWord(FREE_VOIDS)} already, so the strike in flight went unanswered.`}
         </p>
         <div className="mt-6 flex flex-col items-center gap-2">
           <button ref={keepRef} type="button" className="btn btn-primary" onClick={onKeep}>

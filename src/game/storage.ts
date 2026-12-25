@@ -1,4 +1,4 @@
-import { addDays, dailySeed } from "./daily";
+import { addDays, dailySeed, isValidDateString } from "./daily";
 import type { StrikeResult } from "./scoring";
 import { shapeFor } from "./shape";
 import { runFinished, type DeathblowResult } from "./stagger";
@@ -27,6 +27,8 @@ export interface DailyRecord {
   deathblow?: DeathblowResult | null;
   /** The Deathblow's one slip is gone, though the Deathblow is still owed. */
   slipSpent?: boolean;
+  /** Blows taken back by pausing (see FREE_VOIDS). */
+  stepsBack?: number;
   /** Every strike resolved and no Deathblow is owed (see stagger.ts runFinished). */
   done: boolean;
 }
@@ -85,6 +87,7 @@ export function loadDaily(date: string): DailyRecord {
     inProgress,
     deathblow,
     slipSpent: rec.slipSpent === true,
+    stepsBack: rec.stepsBack ?? 0,
     // A record finished before stagger existed keeps its finished state.
     done: rec.done === true && results.length >= shape.total ? true : runFinished(results, deathblow, shape),
   };
@@ -100,6 +103,32 @@ export function isUnfinished(date: string): boolean {
 
 export function saveDaily(rec: DailyRecord): void {
   write(DAILY_PREFIX + rec.date, rec);
+}
+
+/**
+ * Fights whose every blow was struck but whose Deathblow never came, on days now
+ * gone: the phone died, or the tab was closed. The score was settled by the last
+ * blow, so the day counts, with the Deathblow missed. Oldest first.
+ */
+export function settleOwed(today: string): DailyRecord[] {
+  const settled: DailyRecord[] = [];
+  try {
+    const ls = window.localStorage;
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (!k?.startsWith(DAILY_PREFIX)) continue;
+      const date = k.slice(DAILY_PREFIX.length);
+      if (!isValidDateString(date) || date >= today) continue;
+      const rec = read<DailyRecord>(k);
+      if (!rec || rec.done === true || !Array.isArray(rec.results)) continue;
+      if (rec.results.length < shapeFor(dailySeed(date)).total) continue;
+      settled.push({ ...rec, date, deathblow: { offset: null, landed: false }, inProgress: null, done: true });
+    }
+    settled.forEach(saveDaily);
+  } catch {
+    // storage blocked: nothing was saved, so nothing is owed
+  }
+  return settled.sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
 /**

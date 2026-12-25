@@ -91,7 +91,7 @@ export default function ShareActions({
     timer.current = window.setTimeout(() => setFlash(null), FEEDBACK_MS);
   };
 
-  const text = () => buildShareText(puzzle, results, perRound, siteUrl(), omen, deathblow ?? null);
+  const text = () => buildShareText(puzzle, results, perRound, siteUrl(), omen, deathblow ?? null, bossName);
 
   const onShare = async () => {
     const outcome = await shareText(text());

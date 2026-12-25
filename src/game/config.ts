@@ -55,6 +55,8 @@ export const STALL_AT_FRACTION = [0.45, 0.7] as const;
 /** Scoring window (ms). */
 export const PERFECT_WINDOW_MS = 33;
 export const MISS_WINDOW_MS = 300;
+/** A tap up to this long after impact is still told how late it was, though it scores nothing. */
+export const LATE_ANSWER_MS = 750;
 
 /** Feint shape. A feint only happens when the hold is long enough to fit it. */
 export const FEINT_FRACTION = 0.15;
@@ -68,6 +70,9 @@ export const FEINT_TAIL_MS = 160;
 /** Blade angles in degrees, measured clockwise from straight up. */
 export const ANGLE_RAISED_DEG = 24;
 export const ANGLE_REST_DEG = 112;
+
+/** Blows a player may take back by pausing, per fight. */
+export const FREE_VOIDS = 3;
 
 /** Unanswered strikes in a row before the fight holds and asks if anyone is there. */
 export const IDLE_STRIKES = 3;
