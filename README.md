@@ -32,10 +32,33 @@ falls back to the project's production URL).
 | Boss art placement, eye anchors, motion, accents  | `src/game/bosses.ts` (`art`) |
 | Launch date, score windows, blade angles          | `src/game/config.ts`     |
 | Grade thresholds, banner wording, emoji cut-offs  | `src/game/scoring.ts`    |
+| Fair-read rules and the date they begin           | `src/game/rules.ts`      |
+| The first-time warm-up                            | `src/game/spar.ts`       |
 | Moves, omens, signature odds, move motifs          | `src/game/moves.ts`      |
 | Stagger gains, round recovery, Deathblow rhythm and window | `src/game/stagger.ts` |
 | Each boss's movesets, phase-two line and eye, between-round beat | `src/game/bosses.ts` |
 | Between-round beats, arena marks, omen sky, phase-two turn | `src/game/arena.ts` |
+
+## Fair reads
+
+From `FAIR_READS_FROM` (1 Jan 2027) and in practice: no swing is shorter than
+`READ_SWING_MS`, a stall always leaves `STALL_TAIL_MS` after it lets go, and every hang
+in one night lasts the same beat, so the first teaches the rest. Earlier dates keep the
+encounter they were played with; a test holds a fingerprint of all of them.
+
+On every date the blade's edge catches the light when a real swing begins (and when a
+stall lets go), and never on a feint. The guardian's body still gives nothing away.
+
+## Holding, waiting and coming back
+
+- A tap while the blade is still going up spends nothing.
+- Pausing, a call or a hidden tab voids the strike in flight, but a blade that has
+  already landed counts: holding the fight never takes a miss back.
+- After a hidden tab, a turned phone or `IDLE_STRIKES` unanswered blows, the fight waits
+  for a tap before it goes on. The browser's back gesture asks before leaving.
+- A fight begun before midnight can be finished until 3 AM and counts for its own date.
+- The blade is drawn `DISPLAY_LEAD_FRAMES` ahead and swing sounds start early by the
+  output delay the browser reports, so what is seen and heard matches what is judged.
 
 ## Stagger and the Deathblow
 

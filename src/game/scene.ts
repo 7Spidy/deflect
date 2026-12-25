@@ -1375,19 +1375,19 @@ function drawCrosshairs(
   ctx.restore();
 }
 
-/** Light trailing the edge: bright at the blade, gone at the tail, thin at the hand. */
+/** Light trailing the edge: bright at the blade, gone at the tail. */
 function drawTrail(ctx: CanvasRenderingContext2D, l: Layout, from: number, to: number): void {
   if (to - from < 0.02) return;
-  const slices = 7;
+  const slices = 14;
   for (let i = 0; i < slices; i++) {
     // Canvas arcs measure from +x; our angles measure clockwise from up.
     const a0 = from + ((to - from) * i) / slices - Math.PI / 2;
     const a1 = from + ((to - from) * (i + 1)) / slices - Math.PI / 2;
     const u = (i + 1) / slices;
-    ctx.fillStyle = `rgba(236,224,196,${0.17 * u * u})`;
+    ctx.fillStyle = `rgba(236,224,196,${0.15 * u * u})`;
     ctx.beginPath();
     ctx.arc(l.px, l.py, l.len, a0, a1);
-    ctx.arc(l.px, l.py, l.len * (0.86 - 0.42 * u), a1, a0, true);
+    ctx.arc(l.px, l.py, l.len * 0.52, a1, a0, true);
     ctx.closePath();
     ctx.fill();
   }
