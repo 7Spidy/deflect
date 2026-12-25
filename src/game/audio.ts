@@ -26,6 +26,8 @@ export class GameAudio {
   private noise: AudioBuffer | null = null;
   private drone: { gain: GainNode; filter: BiquadFilterNode; stop: () => void } | null = null;
   private muted: boolean;
+  private latency = 0;
+  private latencyAt = -1e9;
 
   constructor(muted = false) {
     this.muted = muted;
@@ -48,16 +50,45 @@ export class GameAudio {
         this.ctx = new Ctor();
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : 0.7;
-        this.master.connect(this.ctx.destination);
+        // Several loud things land together on a hit. Without a limiter they clip.
+        const limiter = this.ctx.createDynamicsCompressor();
+        limiter.threshold.value = -10;
+        limiter.knee.value = 8;
+        limiter.ratio.value = 12;
+        limiter.attack.value = 0.002;
+        limiter.release.value = 0.16;
+        this.master.connect(limiter).connect(this.ctx.destination);
         const len = this.ctx.sampleRate;
         this.noise = this.ctx.createBuffer(1, len, len);
         const data = this.noise.getChannelData(0);
         for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
       }
-      if (this.ctx.state === "suspended") void this.ctx.resume();
+      // "suspended" after a hidden tab, "interrupted" on iOS after a phone call.
+      if (this.ctx.state !== "running") void this.ctx.resume().catch(() => undefined);
     } catch {
       this.ctx = null;
     }
+  }
+
+  /** The page went away: go quiet instead of droning on in the background. */
+  suspend(): void {
+    if (this.ctx?.state === "running") void this.ctx.suspend().catch(() => undefined);
+  }
+
+  /**
+   * How late sound leaves the speaker, in ms. A few on a phone, 150 or more over
+   * Bluetooth. 0 when muted or when the browser does not say.
+   */
+  get latencyMs(): number {
+    const { ctx } = this;
+    if (!ctx || this.muted || ctx.state !== "running") return 0;
+    const now = performance.now();
+    if (now - this.latencyAt > 1000) {
+      this.latencyAt = now;
+      const s = ctx.outputLatency || ctx.baseLatency || 0;
+      this.latency = Number.isFinite(s) ? Math.max(0, Math.min(250, s * 1000)) : 0;
+    }
+    return this.latency;
   }
 
   setMuted(muted: boolean): void {
@@ -244,6 +275,11 @@ export class GameAudio {
     src.connect(band).connect(gain).connect(master);
     src.start(t);
     src.stop(t + 0.2);
+  }
+
+  /** The guard set early: a small wooden knock under the thumb, before the steel arrives. */
+  tick(): void {
+    this.tone(880, 0, 0.09, 0.05, "triangle", 520);
   }
 
   /** Steel dragging along steel: a glancing parry. */
@@ -488,10 +524,12 @@ export class GameAudio {
     if (!this.ctx || !this.master) return;
     const step = lead / beats;
     for (let i = 1; i <= beats; i++) {
-      const t = i * step;
+      const t = Math.max(0.1, i * step - this.latencyMs / 1000);
       const last = i === beats;
       this.tone(last ? 62 : 54, t - 0.09, last ? 0.2 : 0.14, 0.18, "sine", 38);
       this.tone(last ? 70 : 60, t, last ? 0.28 : 0.18, 0.26, "sine", 40);
+      // A phone speaker cannot play 60 Hz. This knock is the part it can.
+      this.tone(last ? 620 : 420, t, last ? 0.16 : 0.1, 0.09, "triangle", last ? 360 : 260);
     }
   }
 

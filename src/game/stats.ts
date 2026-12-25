@@ -21,6 +21,8 @@ export interface Stats {
   signedOffsetSum: number;
   /** Deathblows landed, lifetime. */
   deathblows: number;
+  /** Best daily score, or null before the first one counted (older saves have none). */
+  bestScore: number | null;
 }
 
 export function emptyStats(): Stats {
@@ -34,22 +36,28 @@ export function emptyStats(): Stats {
     absOffsetSum: 0,
     signedOffsetSum: 0,
     deathblows: 0,
+    bestScore: null,
   };
 }
 
-/** Fold one completed daily run into the stats. Idempotent per date. */
+/**
+ * Fold one completed daily run into the stats. Idempotent per date. A date at
+ * or before the last one counted (a flight west lands on yesterday again)
+ * changes nothing, so it can neither count twice nor break the streak.
+ */
 export function applyRun(
   stats: Stats,
   date: string,
   results: readonly StrikeResult[],
   deathblowLanded = false,
 ): Stats {
-  if (stats.lastCompleted === date) return stats;
+  if (stats.lastCompleted !== null && dayNumber(date) <= dayNumber(stats.lastCompleted)) return stats;
   const consecutive =
     stats.lastCompleted !== null &&
     dayNumber(date) - dayNumber(stats.lastCompleted) === 1;
   const currentStreak = consecutive ? stats.currentStreak + 1 : 1;
-  const grade = gradeFor(runScore(results));
+  const score = runScore(results);
+  const grade = gradeFor(score);
   const taps = results.filter(isCountedTap);
   return {
     played: stats.played + 1,
@@ -61,6 +69,7 @@ export function applyRun(
     absOffsetSum: stats.absOffsetSum + taps.reduce((s, r) => s + Math.abs(r.offset), 0),
     signedOffsetSum: stats.signedOffsetSum + taps.reduce((s, r) => s + r.offset, 0),
     deathblows: (stats.deathblows ?? 0) + (deathblowLanded ? 1 : 0),
+    bestScore: Math.max(stats.bestScore ?? 0, score),
   };
 }
 
@@ -68,5 +77,6 @@ export function applyRun(
 export function liveStreak(stats: Stats, today: string): number {
   if (!stats.lastCompleted) return 0;
   const gap = dayNumber(today) - dayNumber(stats.lastCompleted);
-  return gap === 0 || gap === 1 ? stats.currentStreak : 0;
+  // A negative gap is a flight west: the last run is "tomorrow", and still counts.
+  return gap <= 1 ? stats.currentStreak : 0;
 }

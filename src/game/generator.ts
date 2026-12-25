@@ -16,6 +16,7 @@ import {
 } from "./config";
 import { MOVES, planDay, roundRanges, shapeAt, spread, tellSlot, type DayPlan } from "./moves";
 import { seededRng } from "./prng";
+import { HANG_JITTER_MS, STALL_TAIL_MS } from "./rules";
 
 export interface Feint {
   /** Start of the twitch, in ms after the hold begins. */
@@ -134,13 +135,14 @@ export function generateStrike(
       }
     : null;
 
-  const stall: Stall | null =
-    kind === "stall"
-      ? {
-          atMs: Math.round(lerp(STALL_AT_FRACTION[0], STALL_AT_FRACTION[1], atRoll) * swingMs),
-          durMs: Math.round(lerp(STALL_DURATION_MS[0], STALL_DURATION_MS[1], durRoll)),
-        }
-      : null;
+  let stall: Stall | null = null;
+  if (kind === "stall") {
+    let atMs = Math.round(lerp(STALL_AT_FRACTION[0], STALL_AT_FRACTION[1], atRoll) * swingMs);
+    let durMs = Math.round(lerp(STALL_DURATION_MS[0], STALL_DURATION_MS[1], durRoll));
+    if (day.fair) atMs = Math.min(atMs, swingMs - STALL_TAIL_MS);
+    if (day.hangMs !== null) durMs = day.hangMs + Math.round((durRoll - 0.5) * 2 * HANG_JITTER_MS);
+    stall = { atMs, durMs };
+  }
 
   return { index, attempt, holdMs, swingMs, feint, stall };
 }

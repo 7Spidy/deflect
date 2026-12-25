@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { readRun } from "../advice";
+import { BOSSES } from "../bosses";
+import { addDays, bossForDate, dailySeed, playDate } from "../daily";
+import { generateEncounter } from "../generator";
+import { MOVES, planDay } from "../moves";
+import { hashString } from "../prng";
+import { FAIR_READS_FROM, HANG_JITTER_MS, hasFairReads, READ_SWING_MS, STALL_TAIL_MS } from "../rules";
+import { makeResult } from "../scoring";
+import { sparNote } from "../spar";
+import { applyRun, emptyStats, liveStreak } from "../stats";
+
+/** Taken from the build that was live on 25 Dec 2026. If this moves, someone's past day moved. */
+const FINGERPRINT = 367007403;
+
+const encounter = (date: string) => generateEncounter(dailySeed(date), bossForDate(date));
+const dates = (from: string, n: number) => Array.from({ length: n }, (_, i) => addDays(from, i));
+
+describe("fair reads", () => {
+  it("never changes a date before they begin (fingerprint of launch to 31 Dec 2026)", () => {
+    const all = dates("2026-11-10", 52);
+    expect(all.at(-1)).toBe("2026-12-31");
+    expect(hashString(JSON.stringify(all.map(encounter)))).toBe(FINGERPRINT);
+  });
+
+  it("begin on their date, and in practice", () => {
+    expect(hasFairReads(dailySeed(addDays(FAIR_READS_FROM, -1)))).toBe(false);
+    expect(hasFairReads(dailySeed(FAIR_READS_FROM))).toBe(true);
+    expect(hasFairReads("practice:1:a")).toBe(true);
+  });
+
+  it("every swing can be seen, and every hang leaves time to answer", () => {
+    for (const date of dates(FAIR_READS_FROM, 730)) {
+      for (const s of encounter(date)) {
+        expect(s.swingMs).toBeGreaterThanOrEqual(READ_SWING_MS);
+        if (s.stall) expect(s.swingMs - s.stall.atMs).toBeGreaterThanOrEqual(STALL_TAIL_MS);
+      }
+    }
+  });
+
+  it("one night, one hang; another night, another", () => {
+    const seen = new Set<number>();
+    for (const date of dates(FAIR_READS_FROM, 365)) {
+      const hang = planDay(dailySeed(date), bossForDate(date)).hangMs!;
+      seen.add(hang);
+      for (const s of encounter(date)) {
+        if (s.stall) expect(Math.abs(s.stall.durMs - hang)).toBeLessThanOrEqual(HANG_JITTER_MS);
+      }
+    }
+    expect(seen.size).toBeGreaterThan(40);
+  });
+});
+
+describe("which date to play", () => {
+  const at = (h: number, m = 0) => new Date(2027, 0, 5, h, m);
+  it("is today, whatever last night left behind, once the small hours are over", () => {
+    expect(playDate(at(3), () => true)).toBe("2027-01-05");
+    expect(playDate(at(23, 59), () => true)).toBe("2027-01-05");
+  });
+  it("lets last night's unfinished fight be finished before 3 AM", () => {
+    expect(playDate(at(0, 1), (d) => d === "2027-01-04")).toBe("2027-01-04");
+    expect(playDate(at(0, 1), () => false)).toBe("2027-01-05");
+  });
+  it("adds days across months and years", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2028-03-01", -1)).toBe("2028-02-29");
+  });
+});
+
+describe("records", () => {
+  const run = [0, 0, 0].map(makeResult);
+  it("a flight west neither counts a day twice nor breaks the streak", () => {
+    let s = applyRun(emptyStats(), "2027-01-04", run);
+    s = applyRun(s, "2027-01-05", run);
+    expect(applyRun(s, "2027-01-04", run)).toEqual(s);
+    expect(liveStreak(s, "2027-01-04")).toBe(2);
+    expect(liveStreak(s, "2027-01-06")).toBe(2);
+    expect(liveStreak(s, "2027-01-07")).toBe(0);
+  });
+  it("keeps the best score, and loads saves from before it existed", () => {
+    const old = { ...emptyStats(), lastCompleted: "2027-01-04", played: 3 };
+    let s = applyRun(old, "2027-01-05", [makeResult(100)]);
+    expect(s.bestScore).toBe(75);
+    s = applyRun(s, "2027-01-06", [makeResult(200)]);
+    expect(s.bestScore).toBe(75);
+  });
+});
+
+describe("advice", () => {
+  const seed = "practice:advice";
+  const boss = BOSSES[6];
+  const strikes = generateEncounter(seed, boss);
+  const say = (offset: (i: number) => number | null) =>
+    readRun(strikes.map((_, i) => makeResult(offset(i))), seed, boss)!.advice;
+
+  it("names the habit that cost most", () => {
+    expect(say(() => 0)).toMatch(/Nothing to correct/);
+    expect(say(() => 90)).toMatch(/90 ms late/);
+    expect(say(() => -90)).toMatch(/early/);
+    expect(say((i) => (i < 6 ? null : 20))).toMatch(/6 blows went unanswered/);
+    expect(strikes.some((s) => s.feint)).toBe(true);
+    expect(say((i) => (strikes[i].feint ? -strikes[i].swingMs - 200 : 20))).toMatch(/False starts/);
+  });
+  it("falls back to the weakest move, and never uses a dash", () => {
+    const line = say((i) => (i % 2 === 0 ? 55 : -55));
+    expect(Object.values(MOVES).some((m) => line.startsWith(m.name))).toBe(true);
+    for (const f of [() => 0, () => 90, () => null]) expect(say(f)).not.toMatch(/[–—]/);
+  });
+  it("the warm-up says which way a tap missed", () => {
+    expect(sparNote(-200, 37)).toMatch(/Too soon/);
+    expect(sparNote(200, 37)).toMatch(/Too late/);
+    expect(sparNote(null, 0)).toMatch(/No tap/);
+  });
+});

@@ -194,6 +194,11 @@ body {
   letter-spacing: 0.12em;
 }
 
+/* Keeps the round bar readable over a pale helmet or a crown of candles. */
+.hud-scrim {
+  background: linear-gradient(180deg, rgba(6, 5, 8, 0.88) 0%, rgba(6, 5, 8, 0.62) 58%, rgba(6, 5, 8, 0) 100%);
+}
+
 /* The encounter surface: one thumb, nothing else may react. */
 .game-surface {
   touch-action: none;

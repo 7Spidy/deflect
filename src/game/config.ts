@@ -77,8 +77,20 @@ export const FEINT_LEAD_MS = 80;
 export const FEINT_TAIL_MS = 160;
 
 /** Blade angles in degrees, measured clockwise from straight up. */
-export const ANGLE_RAISED_DEG = 35;
+export const ANGLE_RAISED_DEG = 24;
 export const ANGLE_REST_DEG = 112;
+
+/** Unanswered strikes in a row before the fight holds and asks if anyone is there. */
+export const IDLE_STRIKES = 3;
+/**
+ * A frame reaches the eye a little after it is drawn. The blade is drawn this
+ * many frames ahead (capped), so what the player sees is where the blade is now.
+ * Judging always uses the real impact time.
+ */
+export const DISPLAY_LEAD_FRAMES = 1.5;
+export const DISPLAY_LEAD_MAX_MS = 25;
+/** An early tap further out than this gets its own tick at once; the clash still waits for the steel. */
+export const EARLY_TICK_MS = 45;
 
 export const AUTHOR_NAME = "Avi";
 export const AUTHOR_URL = "https://x.com/avi21b";

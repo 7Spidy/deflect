@@ -86,6 +86,12 @@ export function loadDaily(date: string): DailyRecord {
   return fixed;
 }
 
+/** A run on `date` has strikes in it and is not over. Reads only. */
+export function isUnfinished(date: string): boolean {
+  const rec = read<DailyRecord>(DAILY_PREFIX + date);
+  return !!rec && Array.isArray(rec.results) && rec.results.length > 0 && rec.done !== true;
+}
+
 export function saveDaily(rec: DailyRecord): void {
   write(DAILY_PREFIX + rec.date, rec);
 }

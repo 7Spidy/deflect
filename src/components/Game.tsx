@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { GameAudio } from "@/game/audio";
 import { BOSSES, type Boss } from "@/game/bosses";
 import { ROUNDS_PER_RUN, roundOf, STRIKES_PER_RUN } from "@/game/config";
-import { deathblowBeat, howToStrikes, tagline } from "@/game/copy";
+import { tagline } from "@/game/copy";
 import {
   bossForDate,
   dailySeed,
   isValidDateString,
+  playDate,
   puzzleNumber,
   toDateString,
   WEEKDAY_NAMES,
@@ -16,10 +17,11 @@ import {
 } from "@/game/daily";
 import type { StrikeResult } from "@/game/scoring";
 import { runFinished, type DeathblowResult } from "@/game/stagger";
-import { applyRun, emptyStats, type Stats } from "@/game/stats";
+import { applyRun, emptyStats, liveStreak, type Stats } from "@/game/stats";
 import {
   clearDaily,
   hasSeenHowTo,
+  isUnfinished,
   loadDaily,
   loadMuted,
   loadStats,
@@ -33,6 +35,7 @@ import {
 import Encounter from "./Encounter";
 import GuardianPortrait from "./GuardianPortrait";
 import Results from "./Results";
+import Spar from "./Spar";
 import StatsModal from "./StatsModal";
 import { Footer, Logo, MuteToggle } from "./ui";
 import { MOVES, planDay } from "@/game/moves";
@@ -55,7 +58,7 @@ function TodayCard({ boss, date }: { boss: Boss; date: string }) {
   );
 }
 
-type Screen = "loading" | "title" | "howto" | "encounter" | "results";
+type Screen = "loading" | "title" | "spar" | "encounter" | "results";
 
 interface Boot {
   /** The date being played: the local date, or the debug override. */
@@ -80,6 +83,7 @@ interface Run {
 interface Finished {
   mode: "daily" | "practice";
   boss: Boss;
+  seed: string;
   results: StrikeResult[];
   deathblow: DeathblowResult | null;
 }
@@ -93,18 +97,20 @@ export default function Game() {
   const [finished, setFinished] = useState<Finished | null>(null);
   const [muted, setMuted] = useState(false);
   const [showStats, setShowStats] = useState(false);
+  /** The warm-up was opened from the title by choice, so it returns there. */
+  const [sparOnly, setSparOnly] = useState(false);
 
   const dailyRef = useRef<DailyRecord | null>(null);
   const audioRef = useRef<GameAudio | null>(null);
   const audio = () => (audioRef.current ??= new GameAudio(loadMuted()));
 
   // Everything date- and storage-dependent is client only.
-  useEffect(() => {
+  const wake = useCallback(() => {
     const params = new URLSearchParams(window.location.search);
     const debug = params.get("debug") === "1";
     const requested = params.get("date");
     const override = debug && isValidDateString(requested);
-    const date = override ? (requested as string) : toDateString(new Date());
+    const date = override ? (requested as string) : playDate(new Date(), isUnfinished);
     const boss = bossForDate(date);
     const record = loadDaily(date);
     if (!override) pruneDaily(date);
@@ -114,12 +120,34 @@ export default function Game() {
     setStats(loadStats());
     setMuted(loadMuted());
     if (record.done) {
-      setFinished({ mode: "daily", boss, results: record.results, deathblow: record.deathblow ?? null });
+      setFinished({
+        mode: "daily",
+        boss,
+        seed: dailySeed(date),
+        results: record.results,
+        deathblow: record.deathblow ?? null,
+      });
       setScreen("results");
     } else {
       setScreen("title");
     }
   }, []);
+  useEffect(() => wake(), [wake]);
+
+  // A title screen left open overnight must not offer yesterday's foe.
+  const stale = screen === "title" && boot && !boot.override ? boot.date : null;
+  useEffect(() => {
+    if (!stale) return;
+    const check = () => {
+      if (!document.hidden && playDate(new Date(), isUnfinished) !== stale) wake();
+    };
+    document.addEventListener("visibilitychange", check);
+    const id = window.setInterval(check, 15_000);
+    return () => {
+      document.removeEventListener("visibilitychange", check);
+      window.clearInterval(id);
+    };
+  }, [stale, wake]);
 
   const updateDaily = useCallback((fn: (rec: DailyRecord) => DailyRecord) => {
     if (!dailyRef.current) return;
@@ -154,18 +182,33 @@ export default function Game() {
   const begin = () => {
     audio().unlock();
     if (!hasSeenHowTo()) {
-      setScreen("howto");
+      setSparOnly(false);
+      setScreen("spar");
       return;
     }
     launchDaily();
   };
 
-  const startPractice = () => {
+  const openSpar = () => {
+    audio().unlock();
+    setSparOnly(true);
+    setScreen("spar");
+  };
+
+  const endSpar = () => {
+    markHowToSeen();
+    audio().unlock();
+    if (sparOnly) setScreen("title");
+    else launchDaily();
+  };
+
+  /** Practice against `boss`, or anyone. */
+  const startPractice = (boss?: Boss) => {
     audio().unlock();
     setRun({
       id: Date.now(),
       mode: "practice",
-      boss: BOSSES[Math.floor(Math.random() * BOSSES.length)],
+      boss: boss ?? BOSSES[Math.floor(Math.random() * BOSSES.length)],
       seed: `practice:${Date.now()}:${Math.random().toString(36).slice(2)}`,
       initialResults: [],
       initialDeathblow: null,
@@ -212,7 +255,7 @@ export default function Game() {
 
   const onComplete = (results: StrikeResult[], deathblow: DeathblowResult | null) => {
     if (!run) return;
-    setFinished({ mode: run.mode, boss: run.boss, results, deathblow });
+    setFinished({ mode: run.mode, boss: run.boss, seed: run.seed, results, deathblow });
     setRun(null);
     setScreen("results");
   };
@@ -222,9 +265,16 @@ export default function Game() {
   const onCancel = () => {
     const rec = dailyRef.current;
     setRun(null);
-    if (run?.mode === "daily" && rec?.done) {
-      // The last strike landed while the dialog was open: there is nothing to continue.
-      setFinished({ mode: "daily", boss: boot?.boss ?? run.boss, results: rec.results, deathblow: rec.deathblow ?? null });
+    if (boot && rec?.done) {
+      // Today is already fought: either practice was left, or the last strike
+      // landed while the dialog was open. There is nothing to continue.
+      setFinished({
+        mode: "daily",
+        boss: boot.boss,
+        seed: dailySeed(boot.date),
+        results: rec.results,
+        deathblow: rec.deathblow ?? null,
+      });
       setScreen("results");
       return;
     }
@@ -243,6 +293,8 @@ export default function Game() {
   }
 
   const partial = (daily?.results.length ?? 0) > 0;
+  const streak = boot.override ? 0 : liveStreak(stats, boot.date);
+  const lastNight = !boot.override && boot.date !== toDateString(new Date());
 
   return (
     <>
@@ -286,9 +338,21 @@ export default function Game() {
                   {(daily?.results.length ?? 0) >= STRIKES_PER_RUN
                     ? "The guardian is staggered. The Deathblow awaits."
                     : `Round ${roundOf(daily?.results.length ?? 0) + 1} of ${ROUNDS_PER_RUN} awaits.`}
+                  {lastNight && " Last night's fight still counts until 3 AM."}
                 </p>
               )}
-              <div className="flex gap-2">
+              {streak > 0 && (
+                <p className="text-lg text-bone">
+                  <span className="text-gold-bright tabular-nums">{streak}</span> day streak. Fight today to keep it.
+                </p>
+              )}
+              <div className="flex flex-wrap justify-center gap-x-1">
+                <button type="button" className="btn btn-quiet" onClick={openSpar}>
+                  Warm up
+                </button>
+                <button type="button" className="btn btn-quiet" onClick={() => startPractice(boot.boss)}>
+                  Practice
+                </button>
                 <button type="button" className="btn btn-quiet" onClick={() => setShowStats(true)}>
                   Records
                 </button>
@@ -302,35 +366,14 @@ export default function Game() {
         </main>
       )}
 
-      {screen === "howto" && (
-        <main className="relative z-[1] mx-auto flex min-h-dvh w-full max-w-[32rem] flex-col items-center justify-center gap-8 px-6 text-center">
-          <h2 className="rise-in font-display text-2xl font-bold tracking-[0.2em] text-gold-bright uppercase">
-            How to deflect
-          </h2>
-          <ol className="rise-in flex flex-col gap-5 text-2xl leading-snug text-bone">
-            <li>The foe raises a blade, waits, then swings.</li>
-            <li>
-              Tap once, the instant steel meets the <span className="text-gold-bright">gold line</span>.
-            </li>
-            <li>{howToStrikes()}</li>
-            <li>
-              Deflect well to fill its <span className="text-gold-bright">stagger</span>. Break it, then strike on the{" "}
-              {deathblowBeat()}.
-            </li>
-          </ol>
-          <button
-            type="button"
-            className="btn btn-primary rise-in"
-            onClick={() => {
-              markHowToSeen();
-              audio().unlock();
-              launchDaily();
-            }}
-          >
-            Stand ready
-          </button>
-          <p className="text-lg text-ash">Tap, click, or press space.</p>
-        </main>
+      {screen === "spar" && (
+        <Spar
+          boss={boot.boss}
+          seed={dailySeed(boot.date)}
+          audio={audio()}
+          doneLabel={sparOnly ? "Done" : "Stand ready"}
+          onDone={endSpar}
+        />
       )}
 
       {screen === "encounter" && run && (
@@ -359,15 +402,23 @@ export default function Game() {
         <Results
           mode={finished.mode}
           boss={finished.boss}
+          seed={finished.seed}
+          stats={boot.override ? null : stats}
           puzzle={boot.puzzle}
           date={boot.date}
           results={finished.results}
           deathblow={finished.deathblow}
           hasDailyResult={daily?.done ?? false}
-          onPractice={startPractice}
+          onPractice={() => startPractice()}
           onShowDaily={() => {
             if (daily?.done) {
-              setFinished({ mode: "daily", boss: boot.boss, results: daily.results, deathblow: daily.deathblow ?? null });
+              setFinished({
+                mode: "daily",
+                boss: boot.boss,
+                seed: dailySeed(boot.date),
+                results: daily.results,
+                deathblow: daily.deathblow ?? null,
+              });
             }
           }}
           onStats={() => setShowStats(true)}

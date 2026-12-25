@@ -120,7 +120,7 @@ interface Cache {
   redVig: CanvasGradient;
   guardBase: CanvasGradient;
   guardHot: CanvasGradient;
-  steel: CanvasGradient;
+  steel: Steel;
   headY: number;
   silEyes: Array<[number, number]>;
 }
@@ -161,6 +161,7 @@ export class Scene {
   private guardPulse = -1e9;
   private ackAt = -1e9;
   private whiffAt = -1e9;
+  private glintAt = -1e9;
   private bladeSparkUntil = -1;
   private emberTrailUntil = -1;
   private ghostAt = -1e9;
@@ -291,6 +292,11 @@ export class Scene {
   /** Early tap: the guard arc cuts through empty air. */
   whiffEarly(now: number): void {
     this.whiffAt = this.v(now);
+  }
+
+  /** The blade truly moves: light runs down its edge. A feint never catches it. */
+  glint(now: number): void {
+    this.glintAt = this.v(now);
   }
 
   /** True deflect (score >= 95). */
@@ -580,11 +586,7 @@ export class Scene {
       return g;
     };
 
-    const bw = w * 0.022;
-    const steel = ctx.createLinearGradient(-bw, 0, bw, 0);
-    steel.addColorStop(0, "#15141a");
-    steel.addColorStop(0.45, "#34323b");
-    steel.addColorStop(1, "#77737c");
+    const steel = makeSteel(ctx, l, this.boss.look.eye);
 
     this.cache = {
       l,
@@ -718,7 +720,7 @@ export class Scene {
       ctx.globalAlpha = 1;
     }
     if (s.trailFrom !== null && !this.reducedMotion && !frozen) drawTrail(ctx, l, s.trailFrom, angle);
-    drawBlade(ctx, l, c.steel, angle);
+    drawBlade(ctx, l, c.steel, angle, (now - this.glintAt) / GLINT_MS);
     this.lastAngle = angle;
 
     if (now < this.bladeSparkUntil && !this.reducedMotion) {
@@ -1373,54 +1375,202 @@ function drawCrosshairs(
   ctx.restore();
 }
 
+/** Light trailing the edge: bright at the blade, gone at the tail, thin at the hand. */
 function drawTrail(ctx: CanvasRenderingContext2D, l: Layout, from: number, to: number): void {
   if (to - from < 0.02) return;
-  // Canvas arcs measure from +x; our angles measure clockwise from up.
-  const a0 = from - Math.PI / 2;
-  const a1 = to - Math.PI / 2;
-  ctx.fillStyle = "rgba(230,214,180,0.09)";
-  ctx.beginPath();
-  ctx.arc(l.px, l.py, l.len, a0, a1);
-  ctx.arc(l.px, l.py, l.len * 0.3, a1, a0, true);
-  ctx.closePath();
-  ctx.fill();
+  const slices = 7;
+  for (let i = 0; i < slices; i++) {
+    // Canvas arcs measure from +x; our angles measure clockwise from up.
+    const a0 = from + ((to - from) * i) / slices - Math.PI / 2;
+    const a1 = from + ((to - from) * (i + 1)) / slices - Math.PI / 2;
+    const u = (i + 1) / slices;
+    ctx.fillStyle = `rgba(236,224,196,${0.17 * u * u})`;
+    ctx.beginPath();
+    ctx.arc(l.px, l.py, l.len, a0, a1);
+    ctx.arc(l.px, l.py, l.len * (0.86 - 0.42 * u), a1, a0, true);
+    ctx.closePath();
+    ctx.fill();
+  }
 }
 
-function drawBlade(
-  ctx: CanvasRenderingContext2D,
-  l: Layout,
-  steel: CanvasGradient,
-  angle: number,
-): void {
+/** Everything about the sword that depends only on the layout. */
+interface Steel {
+  /** Shadowed bevel, lit bevel. */
+  dark: CanvasGradient;
+  lit: CanvasGradient;
+  brass: CanvasGradient;
+  sleeve: CanvasGradient;
+  plate: CanvasGradient;
+  /** The guardian's own colour, set in the pommel and along the knuckles. */
+  gem: string;
+}
+
+const GLINT_MS = 130;
+
+function makeSteel(ctx: CanvasRenderingContext2D, l: Layout, eye: Rgb): Steel {
+  const { w, len } = l;
+  const bw = w * 0.024;
+  const dark = ctx.createLinearGradient(0, -len, 0, 0);
+  dark.addColorStop(0, "#6d6b78");
+  dark.addColorStop(0.35, "#4a4854");
+  dark.addColorStop(1, "#23222a");
+  const lit = ctx.createLinearGradient(0, -len, 0, 0);
+  lit.addColorStop(0, "#f4efe4");
+  lit.addColorStop(0.3, "#c4bfc2");
+  lit.addColorStop(0.7, "#8b8792");
+  lit.addColorStop(1, "#4b4853");
+  const brass = ctx.createLinearGradient(-w * 0.07, 0, w * 0.07, 0);
+  brass.addColorStop(0, "#4a3512");
+  brass.addColorStop(0.5, "#c79a3c");
+  brass.addColorStop(0.7, "#f0d58c");
+  brass.addColorStop(1, "#5d4417");
+  // The arm comes out of the dark at the edge of the screen.
+  const sleeve = ctx.createLinearGradient(-w * 0.1, 0, w * 0.05, 0);
+  sleeve.addColorStop(0, "rgba(10,9,12,0)");
+  sleeve.addColorStop(0.45, "rgba(18,16,21,0.95)");
+  sleeve.addColorStop(1, "#1b1920");
+  const plate = ctx.createLinearGradient(-bw * 2, -bw * 2, bw * 2, bw * 2);
+  plate.addColorStop(0, "#6b6875");
+  plate.addColorStop(0.5, "#35333d");
+  plate.addColorStop(1, "#121116");
+  return { dark, lit, brass, sleeve, plate, gem: eye.join(",") };
+}
+
+/**
+ * The guardian's sword and the gauntlet that holds it. `glint` runs 0..1 while
+ * light travels from the crossguard to the point.
+ */
+function drawBlade(ctx: CanvasRenderingContext2D, l: Layout, steel: Steel, angle: number, glint = 2): void {
   const { len, w } = l;
-  const bw = w * 0.022;
+  const bw = w * 0.024;
+  const base = -len * 0.075;
+  const shoulder = -len * 0.9;
+
+  // Forearm: out of the dark, following the wrist a little.
   ctx.save();
   ctx.translate(l.px, l.py);
-  ctx.rotate(angle);
-  // Blade points "up" in local space.
-  ctx.fillStyle = steel;
+  const elbowX = -w * 0.13;
+  const elbowY = w * (0.1 - 0.07 * Math.cos(angle));
+  ctx.strokeStyle = steel.sleeve;
+  ctx.lineCap = "round";
+  ctx.lineWidth = w * 0.085;
   ctx.beginPath();
-  ctx.moveTo(-bw, -len * 0.06);
-  ctx.lineTo(-bw * 0.8, -len * 0.9);
-  ctx.lineTo(0, -len);
-  ctx.lineTo(bw * 0.8, -len * 0.9);
-  ctx.lineTo(bw, -len * 0.06);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "rgba(226,214,190,0.55)";
+  ctx.moveTo(elbowX, elbowY);
+  ctx.lineTo(0, 0);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(150,146,164,0.35)";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(bw, -len * 0.06);
-  ctx.lineTo(bw * 0.8, -len * 0.9);
+  ctx.moveTo(elbowX, elbowY - w * 0.042);
+  ctx.lineTo(-w * 0.012, -w * 0.042);
+  ctx.stroke();
+
+  ctx.rotate(angle);
+  // The blade points "up" in local space; its cutting edge leads the swing (+x).
+  // A dark halo first, so steel never melts into the figure behind it.
+  ctx.beginPath();
+  ctx.moveTo(-bw, base);
+  ctx.lineTo(-bw * 0.72, shoulder);
+  ctx.lineTo(0, -len);
+  ctx.lineTo(bw * 0.72, shoulder);
+  ctx.lineTo(bw, base);
+  ctx.closePath();
+  ctx.strokeStyle = "rgba(3,2,5,0.6)";
+  ctx.lineWidth = w * 0.018;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  // Two bevels meeting at the ridge.
+  ctx.fillStyle = steel.dark;
+  ctx.fill();
+  ctx.fillStyle = steel.lit;
+  ctx.beginPath();
+  ctx.moveTo(0, base);
+  ctx.lineTo(0, -len);
+  ctx.lineTo(bw * 0.72, shoulder);
+  ctx.lineTo(bw, base);
+  ctx.closePath();
+  ctx.fill();
+  // Fuller, and the bright cutting edge.
+  ctx.strokeStyle = "rgba(14,13,18,0.75)";
+  ctx.lineWidth = bw * 0.34;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-bw * 0.05, base);
+  ctx.lineTo(-bw * 0.05, -len * 0.62);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,250,236,0.9)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(bw, base);
+  ctx.lineTo(bw * 0.72, shoulder);
   ctx.lineTo(0, -len);
   ctx.stroke();
-  // Crossguard, grip, fist
-  ctx.fillStyle = "#0c0a0d";
-  ctx.fillRect(-w * 0.055, -len * 0.075, w * 0.11, len * 0.022);
-  ctx.fillRect(-bw * 0.6, -len * 0.06, bw * 1.2, len * 0.13);
-  ctx.fillStyle = "#030204";
+
+  if (glint >= 0 && glint < 1) {
+    const y = base + (-len - base) * glint;
+    const a = 1 - glint * 0.35;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = `rgba(255,246,220,${a})`;
+    ctx.lineWidth = bw * 1.1;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(bw * 0.7, Math.min(base, y + len * 0.13));
+    ctx.lineTo(bw * 0.62, y);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(255,250,232,${a})`;
+    const s = w * 0.05;
+    ctx.beginPath();
+    ctx.moveTo(bw * 0.6, y - s);
+    ctx.lineTo(bw * 0.6 + s * 0.14, y);
+    ctx.lineTo(bw * 0.6, y + s);
+    ctx.lineTo(bw * 0.6 - s * 0.14, y);
+    ctx.closePath();
+    ctx.moveTo(bw * 0.6 - s * 0.7, y);
+    ctx.lineTo(bw * 0.6, y - s * 0.1);
+    ctx.lineTo(bw * 0.6 + s * 0.7, y);
+    ctx.lineTo(bw * 0.6, y + s * 0.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Crossguard, grip and pommel.
+  ctx.fillStyle = "#17131a";
+  ctx.fillRect(-bw * 0.5, base, bw, len * 0.17);
+  ctx.fillStyle = steel.brass;
   ctx.beginPath();
-  ctx.arc(0, 0, w * 0.05, 0, Math.PI * 2);
+  ctx.moveTo(-w * 0.066, base - len * 0.012);
+  ctx.quadraticCurveTo(0, base + len * 0.012, w * 0.066, base - len * 0.012);
+  ctx.lineTo(w * 0.058, base + len * 0.014);
+  ctx.quadraticCurveTo(0, base + len * 0.034, -w * 0.058, base + len * 0.014);
+  ctx.closePath();
   ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, len * 0.1, bw * 0.95, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = `rgba(${steel.gem},0.9)`;
+  ctx.beginPath();
+  ctx.arc(0, len * 0.1, bw * 0.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Gauntlet: the back of the hand, then four fingers closed on the grip.
+  ctx.fillStyle = steel.plate;
+  ctx.strokeStyle = "rgba(6,5,8,0.9)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(-bw * 0.75, len * 0.012, bw * 1.25, len * 0.066, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  for (let i = 0; i < 4; i++) {
+    const y = -len * 0.036 + i * len * 0.03;
+    ctx.beginPath();
+    ctx.ellipse(bw * 0.15, y, bw * 1.25, len * 0.0165, 0.16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = `rgba(${steel.gem},0.35)`;
+    ctx.fillRect(bw * 0.7, y - 0.5, bw * 0.45, 1);
+    ctx.fillStyle = steel.plate;
+  }
   ctx.restore();
 }

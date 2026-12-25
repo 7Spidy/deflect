@@ -9,6 +9,7 @@ import {
   WARMUP_ROUNDS,
 } from "./config";
 import { seededRng } from "./prng";
+import { hangFor, hasFairReads, readableSwing } from "./rules";
 
 /**
  * What makes one day's fight feel unlike another's.
@@ -57,7 +58,7 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
   measured: {
     id: "measured",
     name: "Measured Cuts",
-    hint: "even blows, an even count",
+    hint: "every wait the same",
     hold: [0.5],
     swing: [0.5],
     jitter: 0.08,
@@ -65,7 +66,7 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
   quicken: {
     id: "quicken",
     name: "The Quickening",
-    hint: "each blow sooner than the last",
+    hint: "each wait shorter than the last",
     hold: [0.85, 0.1],
     swing: [0.7, 0.2],
     jitter: 0.08,
@@ -82,7 +83,7 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
   flurry: {
     id: "flurry",
     name: "Flurry",
-    hint: "no breath between blows",
+    hint: "it barely waits before each blow",
     hold: [0.05],
     swing: [0.15],
     jitter: 0.06,
@@ -99,7 +100,7 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
   rush: {
     id: "rush",
     name: "The Rush",
-    hint: "one long breath, then all at once",
+    hint: "one long wait, then two short ones",
     hold: [0.95, 0.08, 0.08],
     swing: [0.6, 0.15, 0.15],
     jitter: 0.07,
@@ -230,6 +231,10 @@ export interface DayPlan {
   signature: MoveId;
   /** One move per round. */
   moves: MoveId[];
+  /** Plays by the fair-read rules (see rules.ts). */
+  fair: boolean;
+  /** How long every stall hangs tonight, or null when each one rolls its own. */
+  hangMs: number | null;
 }
 
 export interface RoundRanges {
@@ -300,7 +305,7 @@ export function planDay(seed: string, boss: Boss): DayPlan {
     const fresh = phasePool.filter((m) => m !== prev && m !== signature);
     moves.push(pick(fresh.length ? fresh : phasePool, poolRoll));
   }
-  return { omen, signature, moves };
+  return { omen, signature, moves, fair: hasFairReads(seed), hangMs: hangFor(seed, boss.id) };
 }
 
 /** The boss's ranges and odds for one round, after the omen and the phase. */
@@ -309,9 +314,10 @@ export function roundRanges(boss: Boss, day: DayPlan, round: number): RoundRange
   const two = isPhaseTwo(round);
   const sw = o.swingScale * (two ? PHASE_TWO_SWING : 1);
   const deceit = o.deceitScale * (two ? PHASE_TWO_DECEIT : 1);
+  const swing: Range = [Math.round(boss.swingMs[0] * sw), Math.round(boss.swingMs[1] * sw)];
   return {
     hold: [Math.round(boss.holdMs[0] * o.holdScale), Math.round(boss.holdMs[1] * o.holdScale)],
-    swing: [Math.round(boss.swingMs[0] * sw), Math.round(boss.swingMs[1] * sw)],
+    swing: day.fair ? readableSwing(swing[0], swing[1]) : swing,
     feintChance: clamp01(boss.feintRoundChance * deceit),
     stallChance: clamp01(boss.stallRoundChance * deceit),
   };

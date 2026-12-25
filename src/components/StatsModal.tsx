@@ -20,6 +20,11 @@ export default function StatsModal({
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      // Close is the only control, so focus stays on it.
+      else if (e.key === "Tab") {
+        e.preventDefault();
+        closeRef.current?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -38,7 +43,9 @@ export default function StatsModal({
     ["Played", String(stats.played)],
     ["Streak", String(liveStreak(stats, today))],
     ["Best streak", String(stats.bestStreak)],
+    ["Best score", stats.bestScore === null ? "·" : String(stats.bestScore)],
     ["Deathblows", String(stats.deathblows ?? 0)],
+    ["Avg offset", hasTaps ? `${avgAbs}ms` : "·"],
   ];
 
   return (
@@ -57,11 +64,11 @@ export default function StatsModal({
           Records
         </h2>
 
-        <dl className="mt-5 grid grid-cols-2 gap-x-2 gap-y-4 text-center sm:grid-cols-4">
+        <dl className="mt-5 grid grid-cols-3 gap-x-2 gap-y-4 text-center">
           {figures.map(([label, value]) => (
             <div key={label} className="flex flex-col-reverse">
               <dt className="text-base text-ash">{label}</dt>
-              <dd className="font-display text-4xl text-bone tabular-nums">{value}</dd>
+              <dd className="font-display text-3xl text-bone tabular-nums">{value}</dd>
             </div>
           ))}
         </dl>

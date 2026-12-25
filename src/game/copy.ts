@@ -28,6 +28,13 @@ export const deathblowBeat = (): string => `${ORDINALS[DEATHBLOW_BEATS] ?? `${DE
 export const tagline = (): string =>
   `A daily parry. ${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()}. One tap per strike.`;
 
+/** What the warm-up leaves unsaid, in three lines. */
+export const rulesInBrief = (): string[] => [
+  `${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()}, ${numberWord(STRIKES_PER_ROUND)} ${strikes()} each. One tap per strike.`,
+  "Some blows lie. The edge flashes only when one is real.",
+  `Parry well and it staggers. Then strike on the ${deathblowBeat()}.`,
+];
+
 /** How-to line 3. */
 export const howToStrikes = (): string =>
   `${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()} of ${numberWord(STRIKES_PER_ROUND)} ${strikes()}. ` +
