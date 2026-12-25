@@ -37,7 +37,7 @@ export default function RoundBar({
   const cursor = active ?? Math.min(results.length, shape.total - 1);
   const now = roundOf(cursor, shape);
   return (
-    <div className="flex w-full flex-col items-center gap-1.5">
+    <div className="flex w-full flex-col items-center gap-1.5 [@media(max-height:700px)]:gap-0.5">
       <p className="text-center font-display text-base font-semibold tracking-[0.16em] whitespace-nowrap text-bone uppercase">
         Round {now + 1} of {ROUNDS_PER_RUN}
         <span className="sr-only">

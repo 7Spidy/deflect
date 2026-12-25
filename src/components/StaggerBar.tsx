@@ -34,7 +34,7 @@ export default function StaggerBar({
   const notch = (STAGGER_MAX - STAGGER_MARK) / 2;
   return (
     <div
-      className="flex w-full max-w-[17rem] flex-col items-center gap-1"
+      className="flex w-full max-w-[17rem] flex-col items-center gap-1 [@media(max-height:700px)]:gap-0"
       role="meter"
       aria-label={`${label}: ${pct} of 100${shape.finale && !broken ? `, ${STAGGER_MARK} needed at the end` : ""}`}
       aria-valuemin={0}

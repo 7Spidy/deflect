@@ -408,7 +408,7 @@ export default function Encounter(props: EncounterProps) {
           <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
         </div>
 
-        <div className="hud-scrim pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-14 pt-[max(env(safe-area-inset-top),0.9rem)] pb-10">
+        <div className="hud-scrim pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-14 pt-[max(env(safe-area-inset-top),0.9rem)] pb-10 [@media(max-height:700px)]:gap-1 [@media(max-height:700px)]:pt-[max(env(safe-area-inset-top),0.5rem)]">
           <RoundBar shape={shape} boss={boss} practice={mode === "practice"} results={results} active={active} />
           <StaggerBar shape={shape} state={stagger} deathblow={deathblow} />
           {intro && (
