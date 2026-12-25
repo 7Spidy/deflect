@@ -8,7 +8,7 @@ export function pipClass(score: number | null, active: boolean): string {
   if (score === null) {
     return active
       ? "border-gold-bright bg-gold/30 shadow-[0_0_10px_rgba(243,220,154,0.7)]"
-      : "border-ash/50 bg-transparent";
+      : "border-ash/70 bg-transparent";
   }
   if (score >= 95) return "border-gold-bright bg-gold-bright";
   if (score >= 75) return "border-moss bg-moss";
@@ -44,7 +44,7 @@ export default function RoundBar({
           {practice ? ", practice," : ""} against {boss.name}
         </span>
       </p>
-      <ol className="flex w-full max-w-[17rem] gap-1" aria-label="Rounds">
+      <ol className="flex h-4 w-full max-w-[17rem] items-center gap-1" aria-label="Rounds">
         {Array.from({ length: ROUNDS_PER_RUN }, (_, r) => {
           const from = r * shape.perRound;
           if (r !== now) {
@@ -53,12 +53,12 @@ export default function RoundBar({
               <li
                 key={r}
                 aria-label={`Round ${r + 1}${avg === null ? "" : `: ${avg}`}`}
-                className={`h-3 min-w-0 flex-1 border opacity-80 ${pipClass(avg, false)}`}
+                className={`min-w-0 flex-1 border ${avg === null ? "h-1.5 opacity-60" : "h-2.5"} ${pipClass(avg, false)}`}
               />
             );
           }
           return (
-            <li key={r} aria-label={`Round ${r + 1}, now`} className="flex flex-[4] gap-0.5">
+            <li key={r} aria-label={`Round ${r + 1}, now`} className="mx-0.5 flex flex-[5] gap-0.5">
               {Array.from({ length: shape.perRound }, (_, k) => {
                 const result = results[from + k];
                 return (
@@ -66,7 +66,7 @@ export default function RoundBar({
                     key={k}
                     role="img"
                     aria-label={`Strike ${k + 1}${result ? `: ${result.score}` : ""}`}
-                    className={`h-3 min-w-0 flex-1 border transition-colors ${pipClass(result?.score ?? null, active === from + k)}`}
+                    className={`h-4 min-w-0 flex-1 border transition-colors ${pipClass(result?.score ?? null, active === from + k)}`}
                   />
                 );
               })}
