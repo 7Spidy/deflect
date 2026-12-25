@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readRun } from "../advice";
+import { drawnBy, readRun } from "../advice";
 import { BOSSES } from "../bosses";
 import { addDays, bossForDate, dailySeed, playDate } from "../daily";
 import { generateEncounter } from "../generator";
@@ -149,6 +149,15 @@ describe("advice", () => {
     const line = say((i) => (i >= 12 && i < 16 ? 70 : i % 2 === 0 ? 65 : -65));
     expect(Object.values(MOVES).some((m) => line.startsWith(`${m.name} caught you 70 ms late`))).toBe(true);
     for (const f of [() => 0, () => 90, () => null]) expect(say(f)).not.toMatch(/[–—]/);
+  });
+  it("a tap at a lie is known as one, and a merely early tap is not", () => {
+    const feint = strikes.find((s) => s.feint)!;
+    const stall = strikes.find((s) => s.stall)!;
+    const honest = strikes.find((s) => !s.feint && !s.stall)!;
+    expect(drawnBy(feint, feint.feint!.atMs + 250 - feint.holdMs - feint.swingMs)).toBe("feint");
+    expect(drawnBy(stall, -STALL_TAIL_MS - 60)).toBe("stall");
+    for (const s of strikes) expect(drawnBy(s, 0)).toBeNull();
+    expect(drawnBy(honest, -350)).toBeNull();
   });
   it("the warm-up says which way a tap missed", () => {
     expect(sparNote(-200, 37)).toMatch(/Too soon/);
