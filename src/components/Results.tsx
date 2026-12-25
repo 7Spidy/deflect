@@ -97,7 +97,7 @@ function Timeline({ results }: { results: StrikeResult[] }) {
             x={mid + t * scale}
             y={axisY + 42}
             textAnchor={t === -300 ? "start" : t === 300 ? "end" : "middle"}
-            fontSize="30"
+            fontSize="35"
             fill="#a39cae"
             fontFamily="var(--font-garamond), serif"
           >

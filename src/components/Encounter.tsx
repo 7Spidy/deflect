@@ -29,6 +29,8 @@ export interface EncounterProps {
   stepsBack: number;
   /** The Deathblow's slip was spent before the player left (daily only). */
   slipSpent: boolean;
+  /** Still in their first few fights: explain the meter. */
+  learning: boolean;
   debug: boolean;
   audio: GameAudio;
   muted: boolean;
@@ -62,8 +64,11 @@ interface Banner {
 }
 
 /** The one thing the end of the fight turns on, said when it matters. */
-function stakesFor(finale: boolean, roundsLeft: number, meter: StaggerState): string | null {
-  if (!finale || roundsLeft > 1) return null;
+function stakesFor(finale: boolean, roundsLeft: number, meter: StaggerState, learning: boolean): string | null {
+  if (!finale) return null;
+  // The bar has just dropped for the first time. Unexplained, that looks like a fault.
+  if (learning && roundsLeft === ROUNDS_PER_RUN - 1) return "It catches its breath: half its stagger is gone.";
+  if (roundsLeft > 1) return null;
   if (roundsLeft === 1) return "The last round weighs most. Push it past the mark and you strike last.";
   return meter.brokeAt === null ? "It keeps its feet." : null;
 }
@@ -127,6 +132,7 @@ export default function Encounter(props: EncounterProps) {
   /** What pausing just did to the blow in flight, for the leave dialog. */
   const [paid, setPaid] = useState<BlowPaid>(null);
   const paidRef = useRef<BlowPaid>(null);
+  const landedRef = useRef(false);
   const remindRef = useRef<() => void>(() => undefined);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [phaseCard, setPhaseCard] = useState<PhaseCard | null>(null);
@@ -182,7 +188,6 @@ export default function Encounter(props: EncounterProps) {
     let meter = staggerTrack(p.initialResults, fight);
     const collected: StrikeResult[] = [...p.initialResults];
     let tries = [...p.attempts];
-    let stepped = p.stepsBack;
     let blow: DeathblowResult | null = p.initialDeathblow;
     let feedbackId = 0;
     let bannerId = 0;
@@ -241,8 +246,8 @@ export default function Encounter(props: EncounterProps) {
         setActive(null);
         setFeedback(feedbackFor(result, ++feedbackId, trailingTrue(collected.slice(0, index + 1))));
         propsRef.current.onResult(index, result);
-        // Holding the fight closed this blow: either it had landed already, or the free steps back are gone.
-        if (dialogOpenRef.current && result.offset === null) paidRef.current = stepped >= FREE_VOIDS ? "counted" : "landed";
+        // Holding the fight closed this blow: it had landed already, or the free steps back are gone.
+        if (dialogOpenRef.current && result.offset === null) paidRef.current = landedRef.current ? "landed" : "counted";
       },
       onLate: (index, result) => {
         collected[index] = result;
@@ -256,7 +261,7 @@ export default function Encounter(props: EncounterProps) {
         const id = ++bannerId;
         const nextRound = round + 1;
         const next = nextRound < ROUNDS_PER_RUN ? moveFor(plan.moves[nextRound], fight.perRound) : null;
-        const stakes = stakesFor(fight.finale, ROUNDS_PER_RUN - nextRound, meter);
+        const stakes = stakesFor(fight.finale, ROUNDS_PER_RUN - nextRound, meter, p.learning);
         const shift = isPhaseShift(nextRound);
         setBanner({ id, done: { round: round + 1, avg: runScore(mine) }, next, stakes, leaving: false });
         later(() => setBanner((b) => (b && b.id === id ? { ...b, leaving: true } : b)), shift ? 1700 : 2100);
@@ -269,14 +274,14 @@ export default function Encounter(props: EncounterProps) {
       onVoid: (index, attempts, stepsBack) => {
         const last = dialogOpenRef.current && stepsBack >= FREE_VOIDS;
         tries = attempts;
-        stepped = stepsBack;
         paidRef.current = last ? "last" : "void";
         setActive(null);
         setFeedback(null);
         setVoided(last ? "It will come again, changed. The next one you step out of counts." : "That strike is void and will come again, changed.");
         propsRef.current.onVoid(index, attempts, stepsBack);
       },
-      onPause: () => {
+      onPause: (landed) => {
+        landedRef.current = landed;
         setStaggered(false);
         // A phase card still on its way must not arrive over the next blade.
         window.clearTimeout(cardTimer);

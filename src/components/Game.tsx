@@ -6,6 +6,7 @@ import { BOSSES, type Boss } from "@/game/bosses";
 import { ROUNDS_PER_RUN } from "@/game/config";
 import { tagline, whatChanged } from "@/game/copy";
 import {
+  addDays,
   bossForDate,
   dailySeed,
   isValidDateString,
@@ -80,6 +81,10 @@ interface Boot {
   override: boolean;
   boss: Boss;
   puzzle: number;
+  /** The warm-up has been seen, so practice makes sense. */
+  taught: boolean;
+  /** Yesterday's fight was begun and its time ran out. */
+  lapsed: boolean;
 }
 
 interface Run {
@@ -130,14 +135,16 @@ export default function Game() {
     const date = override ? (requested as string) : playDate(new Date(), isUnfinished);
     const boss = bossForDate(date);
     const record = loadDaily(date);
+    let lapsed = false;
     if (!override) {
       // A fight that only lacked its Deathblow when the page went away still counts.
       const owed = settleOwed(date);
       if (owed.length) saveStats(owed.reduce((s, r) => applyRun(s, r.date, r.results), loadStats()));
+      lapsed = isUnfinished(addDays(date, -1));
       pruneDaily(date);
     }
     dailyRef.current = record;
-    setBoot({ date, debug, override, boss, puzzle: puzzleNumber(date) });
+    setBoot({ date, debug, override, boss, puzzle: puzzleNumber(date), taught: hasSeenHowTo(), lapsed });
     setDaily(record);
     setStats(loadStats());
     setMuted(loadMuted());
@@ -202,6 +209,11 @@ export default function Game() {
 
   const launchDaily = () => {
     if (!boot) return;
+    // The night may have ended behind an open warm-up or title.
+    if (!boot.override && playDate(new Date(), isUnfinished) !== boot.date) {
+      wake();
+      return;
+    }
     // Read it again: another tab may have fought today since this one opened.
     // With storage blocked there is nothing to read, and what this page holds is all there is.
     const held = dailyRef.current;
@@ -254,6 +266,7 @@ export default function Game() {
     markHowToSeen();
     if (todaysShape().finale) markFullFightSeen();
     audio().unlock();
+    setBoot((b) => b && { ...b, taught: true });
     if (sparOnly) setScreen("title");
     else launchDaily();
   };
@@ -402,6 +415,9 @@ export default function Game() {
                   {lastNight && " Last night's fight still counts until 3 AM."}
                 </p>
               )}
+              {boot.lapsed && !partial && (
+                <p className="text-lg text-balance text-ash">Last night&apos;s fight was left unfinished, and its time is up.</p>
+              )}
               {lastTime !== undefined && !partial && (
                 <p className="text-lg text-ash">
                   Last time against it: <span className="text-bone tabular-nums">{lastTime}</span>
@@ -416,9 +432,11 @@ export default function Game() {
                 <button type="button" className="btn btn-quiet" onClick={openSpar}>
                   Warm up
                 </button>
-                <button type="button" className="btn btn-quiet" onClick={() => startPractice(boot.boss)}>
-                  Practice
-                </button>
+                {boot.taught && (
+                  <button type="button" className="btn btn-quiet" onClick={() => startPractice(boot.boss)}>
+                    Practice
+                  </button>
+                )}
                 <button type="button" className="btn btn-quiet" onClick={() => setShowStats(true)}>
                   Records
                 </button>
@@ -456,6 +474,7 @@ export default function Game() {
           attempts={run.attempts}
           stepsBack={run.stepsBack}
           slipSpent={run.slipSpent}
+          learning={stats.played < 3}
           debug={boot.debug}
           audio={audio()}
           muted={muted}

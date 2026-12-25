@@ -8,11 +8,11 @@ import { hasNewRules, NEW_RULES_FROM } from "./rules";
  * makes a night is dealt from shuffled decks instead. Everything in a deck turns
  * up before it is shuffled again, and never the same card twice running.
  */
-const DAILY = /^deflect:(\d{4}-\d{2}-\d{2})$/;
+const NIGHT = /^(?:deflect|practice):(\d{4}-\d{2}-\d{2})(?=:|$)/;
 
-/** Nights since the new rules began, or null for practice and earlier dates. */
+/** Nights since the new rules began, or null before them. Practice is fought on its own night. */
 export function nightOf(seed: string): number | null {
-  const m = DAILY.exec(seed);
+  const m = NIGHT.exec(seed);
   return m && hasNewRules(seed) ? dayNumber(m[1]) - dayNumber(NEW_RULES_FROM) : null;
 }
 

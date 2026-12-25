@@ -115,6 +115,19 @@ describe("a tap that comes far too late", () => {
     expect(r.got.held).toBe(0);
     expect(r.got.late).toHaveLength(5);
   });
+  it("is told so on the very last blow too, and can still earn the Deathblow", () => {
+    const last = FULL_SHAPE.total - 1;
+    const starts = vi.fn();
+    const r = rig({ startIndex: last, stagger: { value: 50, brokeAt: null }, onDeathblowStart: starts });
+    until(() => r.got.results.length > last);
+    r.engine.tap(impact(r) + 20);
+    expect(r.got.late[0].score).toBe(100);
+    until(() => starts.mock.calls.length === 1);
+    const s = rig({ startIndex: last });
+    until(() => s.got.results.length > last);
+    s.engine.tap(impact(s) + 400);
+    expect(s.got.late).toEqual([{ offset: 400, score: 0 }]);
+  });
   it("cannot reach into the next strike", () => {
     expect(LATE_ANSWER_MS).toBeLessThan(MISS_WINDOW_MS + FULL_SHAPE.gapMs);
   });
@@ -136,6 +149,25 @@ describe("stepping out from under a blade", () => {
     r.engine.pause();
     expect(r.got.voids).toBe(FREE_VOIDS);
     expect(r.got.results).toEqual([{ offset: null, score: 0 }]);
+    // And no tap after the hold can take that back.
+    r.engine.resume();
+    r.engine.tap(clock + 5);
+    expect(r.got.late).toEqual([]);
+  });
+  it("nothing sounds once the fight is held, and the next rhythm is played on the way back", () => {
+    const calls: string[] = [];
+    const audio = new Proxy({}, { get: (_, k) => () => void calls.push(String(k)) }) as never;
+    const third = FULL_SHAPE.perRound - 1;
+    const r = rig({ startIndex: third, audio });
+    until(() => r.got.index === third && clock > r.got.began + 520);
+    r.engine.tap(clock);
+    r.engine.pause();
+    calls.length = 0;
+    until(() => calls.includes("thud"));
+    expect(calls).not.toContain("motif");
+    expect(calls).not.toContain("interlude");
+    r.engine.resume();
+    expect(calls).toContain("motif");
   });
   it("a call or a locked phone always takes the blow back", () => {
     const r = rig({ stepsBack: FREE_VOIDS });

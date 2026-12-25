@@ -121,6 +121,15 @@ describe("the almanac", () => {
       expect(new Set(omens.slice(i, i + 16)).size, YEAR[i]).toBe(OMENS.length);
     }
   });
+  it("practice against tonight's guardian has tonight's omen and favourite, on other timings", () => {
+    for (const date of YEAR.slice(0, 30)) {
+      const boss = bossForDate(date);
+      const tonight = planDay(dailySeed(date), boss);
+      const practice = planDay(`practice:${date}:17:x`, boss);
+      expect([practice.omen.id, practice.signature]).toEqual([tonight.omen.id, tonight.signature]);
+      expect(practice.moves).not.toEqual(tonight.moves);
+    }
+  });
   it("a guardian never favours the same move two weeks running", () => {
     const last: Record<string, string> = {};
     for (const date of YEAR) {

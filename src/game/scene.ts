@@ -1446,7 +1446,7 @@ interface Steel {
   gem: string;
 }
 
-const GLINT_MS = 130;
+const GLINT_MS = 180;
 
 function makeSteel(ctx: CanvasRenderingContext2D, l: Layout, eye: Rgb): Steel {
   const { w, len } = l;

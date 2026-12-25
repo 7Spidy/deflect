@@ -1,4 +1,4 @@
-import { GAME_NAME, MISS_WINDOW_MS, PERFECT_WINDOW_MS } from "./config";
+import { GAME_NAME, MISS_WINDOW_MS } from "./config";
 import {
   biasOf,
   biasSentence,
@@ -6,6 +6,7 @@ import {
   gradeFor,
   runScore,
   type StrikeResult,
+  TRUE_WINDOW_MS,
 } from "./scoring";
 
 export interface ShareImageInput {
@@ -113,7 +114,7 @@ export async function renderShareImage(input: ShareImageInput): Promise<File | n
   const y = 468;
   const scale = (x1 - x0) / 2 / MISS_WINDOW_MS;
   ctx.fillStyle = "rgba(212,175,55,0.22)";
-  ctx.fillRect(mid - PERFECT_WINDOW_MS * scale, y - 44, PERFECT_WINDOW_MS * 2 * scale, 88);
+  ctx.fillRect(mid - TRUE_WINDOW_MS * scale, y - 44, TRUE_WINDOW_MS * 2 * scale, 88);
   ctx.strokeStyle = "rgba(222,214,198,0.55)";
   ctx.lineWidth = 2;
   ctx.beginPath();
