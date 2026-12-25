@@ -322,7 +322,7 @@ export default function Game() {
       <div className="fog" aria-hidden="true" />
 
       {screen === "title" && (
-        <main className="relative z-[1] mx-auto flex min-h-dvh w-full max-w-[32rem] flex-col px-5 pt-[max(env(safe-area-inset-top),1.5rem)]">
+        <main className="relative z-[1] mx-auto flex min-h-dvh w-full max-w-[32rem] flex-col overflow-x-clip px-5 pt-[max(env(safe-area-inset-top),1.5rem)]">
           <div className="rise-in flex flex-1 flex-col items-center justify-center gap-[clamp(1rem,4dvh,2.25rem)] text-center">
             <Logo />
             <p className="-mt-3 text-xl text-balance text-ash italic [@media(max-height:620px)]:hidden">{tagline()}</p>
