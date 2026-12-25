@@ -96,7 +96,7 @@ body {
 
 @keyframes feedback-pop {
   0% {
-    opacity: 0;
+    opacity: 0.6;
     transform: scale(1.18);
   }
   100% {
