@@ -775,13 +775,12 @@ export class LivingPortrait {
     og.globalAlpha = 1;
     og.fillStyle = "#000";
     og.imageSmoothingEnabled = true;
-    const mid = slices / 2;
-    const first = whole || !this.lower ? 0 : mid;
-    const last = whole || this.lower ? slices : mid;
+    // Rows this frame owns. Every slice that lands in them is drawn, wherever the
+    // body has moved to: a slump carries the middle a long way down.
+    const mid = Math.round(oh / 2);
+    const top = whole || !this.lower ? 0 : mid;
+    const bottom = whole || this.lower ? oh : mid;
     this.lower = !this.lower;
-    // Rows this frame owns. The upper half keeps a pixel of overlap below it.
-    const top = first === 0 ? 0 : Math.round(oh / 2);
-    const bottom = last === slices ? oh : Math.round(oh / 2);
     og.save();
     og.beginPath();
     og.rect(0, top, ow, bottom - top);
@@ -801,8 +800,7 @@ export class LivingPortrait {
       const b = bodyAt(now, st, side);
       const sx = Math.round(u0 * this.artW);
       const sw = Math.max(1, Math.round(u1 * this.artW) - sx);
-      // One slice past the middle either way, since breath moves the seam.
-      for (let i = Math.max(0, first - 1); i < Math.min(slices, last + 1); i++) {
+      for (let i = 0; i < slices; i++) {
         const v0 = i / slices;
         const v1 = (i + 1) / slices;
         const sy = Math.round(v0 * this.artH);
@@ -810,8 +808,9 @@ export class LivingPortrait {
         const dx = dxAt((v0 + v1) / 2, now, st) + b.dx;
         const destX = (0.5 + (u0 - 0.5) * b.scale + dx) * ow;
         const destY = (1 - (1 - v0) * b.scale + b.dy) * oh;
-        const destW = (u1 - u0) * b.scale * ow + (split !== undefined ? 1 : 0);
         const destH = (v1 - v0) * b.scale * oh + 1;
+        if (destY >= bottom || destY + destH <= top) continue;
+        const destW = (u1 - u0) * b.scale * ow + (split !== undefined ? 1 : 0);
         og.drawImage(art, sx, sy, sw, sh, destX, destY, destW, destH);
       }
     }
