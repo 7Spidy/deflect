@@ -197,7 +197,7 @@ body {
 
 /* Keeps the round bar readable over a pale helmet or a crown of candles. */
 .hud-scrim {
-  background: linear-gradient(180deg, rgba(6, 5, 8, 0.88) 0%, rgba(6, 5, 8, 0.62) 58%, rgba(6, 5, 8, 0) 100%);
+  background: linear-gradient(180deg, rgba(6, 5, 8, 0.88) 0%, rgba(6, 5, 8, 0.7) 66%, rgba(6, 5, 8, 0) 100%);
 }
 
 /* Words over the guardian and the resting blade: dim what is behind them. */

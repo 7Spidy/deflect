@@ -104,7 +104,7 @@ ten, then the Deathblow mark and the day's omen in the header:
 
 ```
 Dflect Everywhere #12 · A (88) · Blood Moon
-vs Mother Marrow. One tap per sword strike.
+vs Mother Marrow, the daily sword duel. 🟡 is a perfect round.
 🟡🟢🟢🟠🟢🟡🟢🟢🟡🟢 ⚔️
 Avg 41ms off, leaning early
 ```

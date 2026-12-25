@@ -62,8 +62,8 @@ export default function StaggerBar({
           ))}
       </div>
       <p
-        className={`font-display text-base leading-none tracking-[0.16em] uppercase ${
-          near && shape.finale ? "text-gold-bright" : "text-ash"
+        className={`font-display text-base leading-none font-semibold [text-shadow:0_0_6px_rgba(0,0,0,0.95),0_1px_2px_rgba(0,0,0,0.9)] tracking-[0.16em] uppercase ${
+          near && shape.finale ? "text-gold-bright" : "text-bone"
         }`}
       >
         {label}

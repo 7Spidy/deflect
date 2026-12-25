@@ -87,8 +87,11 @@ export interface EngineOptions {
    * who is still putting the phone back in their hand.
    */
   onHeld?: (reason: HoldReason) => void;
-  /** The fight was just held, whatever the reason: clear anything mid-count. */
-  onPause?: () => void;
+  /**
+   * The fight was just held, whatever the reason: clear anything mid-count.
+   * `landed`: the blade had come down unanswered before the hold.
+   */
+  onPause?: (landed: boolean) => void;
   onComplete: () => void;
   /** Warm-up: play these strikes instead of the seeded run. No rounds, no stagger. */
   spar?: SparOptions;
@@ -249,7 +252,7 @@ export class Engine {
     this.mode = "intro";
     // The first round's motif, near the end of the reveal.
     if (!this.o.spar && this.index < this.shape.total) {
-      this.o.audio.motif(this.moveOf(roundOf(this.index, this.shape)), this.shape.perRound, this.o.boss.interlude.kind, INTRO_MS / 1000 - 1.25);
+      this.motif(roundOf(this.index, this.shape), INTRO_MS / 1000 - 1.25);
     }
     document.addEventListener("visibilitychange", this.onVisibility);
     this.raf = requestAnimationFrame(this.frame);
@@ -292,7 +295,7 @@ export class Engine {
     this.holds.add(reason);
     // Beats and motifs are scheduled ahead; none may sound after the fight stops.
     this.o.audio.hush();
-    this.o.onPause?.();
+    this.o.onPause?.(this.mode === "strike" && this.strike !== null && !this.locked && now >= this.impactAt);
     // Pausing takes a blow back for free a few times a fight. After that, stepping
     // out from under a raised blade is leaving it unanswered. A call or a locked
     // phone is never the player's doing, and never costs a thing.
@@ -301,6 +304,8 @@ export class Engine {
       this.locked = makeResult(null);
       this.o.onResult(this.index, this.locked);
       this.resolveFx(now);
+      // Closed by the hold: no tap after it can answer this blow.
+      this.unanswered = null;
     }
     if (this.mode === "strike" && this.strike && !this.locked) {
       // Void: bump the attempt so the replay has a fresh, unseen timing.
@@ -345,6 +350,10 @@ export class Engine {
       // A break cut short is given back: phase two never turns over a raised blade.
       this.nextAt = now + Math.max(GAP_MS, this.owedWait);
       this.owedWait = 0;
+      // Back at the top of a round: its rhythm is played again, as its name is shown again.
+      if (this.mode === "gap" && !this.owed && !this.o.spar && this.index < this.shape.total && this.index % this.shape.perRound === 0) {
+        this.motif(roundOf(this.index, this.shape), (this.nextAt - now) / 1000 - 1.25);
+      }
     } else if (this.mode === "outro") {
       this.nextAt = now + 400;
     }
@@ -395,7 +404,7 @@ export class Engine {
       if (t >= this.dbMark) this.resolveDeathblow(now);
       return;
     }
-    if (this.mode === "gap" && this.unanswered) {
+    if ((this.mode === "gap" || this.mode === "outro") && this.unanswered) {
       const { index, impactAt, meter } = this.unanswered;
       this.unanswered = null;
       if (t - impactAt <= LATE_ANSWER_MS) {
@@ -408,6 +417,12 @@ export class Engine {
         if (result.score > 0 && !this.o.spar) {
           this.stagger = staggerStep(meter, index, result.score, this.shape);
           this.o.onStagger?.(this.stagger);
+          if (this.mode === "outro" && this.stagger.brokeAt !== null) {
+            // The blow that broke it only reached us late: the Deathblow is owed after all.
+            this.owed = true;
+            this.mode = "gap";
+            this.nextAt = now + FINALE_BREATH_MS;
+          }
         }
         this.o.onLate?.(index, result);
         return;
@@ -471,6 +486,11 @@ export class Engine {
 
   private moveOf(round: number): Move {
     return moveFor(this.day.moves[round], this.shape.perRound);
+  }
+
+  /** The rhythm of a round's move, `at` seconds from now. */
+  private motif(round: number, at: number): void {
+    this.o.audio.motif(this.moveOf(round), this.shape.perRound, this.o.boss.interlude.kind, at);
   }
 
   private beginStrike(now: number): void {
@@ -608,9 +628,10 @@ export class Engine {
       if (this.index < this.shape.total - 1) {
         const shift = isPhaseShift(round + 1);
         this.scene.interlude(round, now, shift);
-        this.o.audio.interlude(this.o.boss.interlude.kind, shift);
+        // Held already (the dialog came up while a tapped blow was still falling): no sound.
+        if (!this.paused) this.o.audio.interlude(this.o.boss.interlude.kind, shift);
         // The next round's motif, after the beat (and after the turn, before phase two).
-        this.o.audio.motif(this.moveOf(round + 1), this.shape.perRound, this.o.boss.interlude.kind, shift ? 3.75 : 1.8);
+        if (!this.paused) this.motif(round + 1, shift ? 3.75 : 1.8);
       }
       this.o.onRoundEnd?.(round);
     }

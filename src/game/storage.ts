@@ -76,8 +76,11 @@ export function loadDaily(date: string): DailyRecord {
   const attempts = emptyDaily(date).attempts.map((_, i) => rec.attempts?.[i] ?? 0);
   const results = rec.results.slice(0, shape.total);
   let inProgress = rec.inProgress ?? null;
+  let stepsBack = rec.stepsBack ?? 0;
   if (inProgress !== null && inProgress >= results.length && inProgress < shape.total) {
     attempts[inProgress] += 1;
+    // Leaving by reload is stepping out of a blow like any other.
+    stepsBack += 1;
   }
   inProgress = null;
   const deathblow = rec.deathblow ?? null;
@@ -88,7 +91,7 @@ export function loadDaily(date: string): DailyRecord {
     inProgress,
     deathblow,
     slipSpent: rec.slipSpent === true,
-    stepsBack: rec.stepsBack ?? 0,
+    stepsBack,
     // A record finished before stagger existed keeps its finished state.
     done: rec.done === true && results.length >= shape.total ? true : runFinished(results, deathblow, shape),
   };

@@ -15,7 +15,7 @@ import type { DeathblowResult } from "./stagger";
  * then the Deathblow mark: ⚔️ landed, 💨 missed, nothing if it never came.
  *
  *   Dflect Everywhere #12 · A (88) · Blood Moon
- *   vs Mother Marrow. One tap per sword strike.
+ *   vs Mother Marrow, the daily sword duel. 🟡 is a perfect round.
  *   🟡🟢🟢🟠🟢🟡🟢🟢🟡🟢 ⚔️
  *   Avg 41ms off, leaning early
  *   <site url>
@@ -62,6 +62,6 @@ export function buildShareText(
     rows[rows.length - 1] += ` ${deathblow.landed ? DEATHBLOW_LANDED : DEATHBLOW_MISSED}`;
   }
   const head = `${GAME_NAME} #${puzzle} · ${gradeFor(score)} (${score})${omen ? ` · ${omen}` : ""}`;
-  const versus = foe ? [`vs ${foe}. One tap per sword strike.`] : [];
+  const versus = foe ? [`vs ${foe}, the daily sword duel. 🟡 is a perfect round.`] : [];
   return [head, ...versus, ...rows, biasLine, siteUrl].join("\n");
 }
