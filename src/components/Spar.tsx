@@ -5,6 +5,7 @@ import type { GameAudio } from "@/game/audio";
 import type { Boss } from "@/game/bosses";
 import { deathblowBeat, rulesInBrief } from "@/game/copy";
 import { Engine } from "@/game/engine";
+import { planDay } from "@/game/moves";
 import { newCourse, SPAR_DEMOS, SPAR_GOAL, SPAR_GOOD, SPAR_LIE_GOOD, sparNote, sparStep, sparStrike, type Lesson } from "@/game/spar";
 import { shapeFor } from "@/game/shape";
 import { emptyStagger } from "@/game/stagger";
@@ -45,6 +46,8 @@ export default function Spar({
   /** The closing Deathblow: its count is on, or how it went. */
   const [blow, setBlow] = useState<"count" | "over" | null>(null);
   const [sideways, setSideways] = useState(false);
+  const [held, setHeld] = useState(false);
+  const comeBackRef = useRef<() => void>(() => undefined);
   const leaveRef = useRef(onLeave);
   useEffect(() => {
     leaveRef.current = onLeave;
@@ -54,8 +57,18 @@ export default function Spar({
     const surface = surfaceRef.current;
     const canvas = canvasRef.current;
     if (!surface || !canvas) return;
+    // Tonight's own hang, so the lesson is tonight's lesson.
+    const hang = planDay(seed, boss).hangMs ?? undefined;
     let course = newCourse();
     let ended = false;
+    /** The page came back: wait for a tap, the same as a fight. */
+    let waiting = false;
+    comeBackRef.current = () => {
+      waiting = false;
+      setHeld(false);
+      audio.unlock();
+      engine.resume("hidden");
+    };
     const finish = () => {
       if (ended) return;
       ended = true;
@@ -72,7 +85,7 @@ export default function Spar({
       deathblow: null,
       reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       audio,
-      spar: { next: (i) => sparStrike(course, i), demos: SPAR_DEMOS, deathblow: true },
+      spar: { next: (i) => sparStrike(course, i, hang), demos: SPAR_DEMOS, deathblow: true },
       onStrikeStart: () => {
         setLesson(course.lesson);
         setNote(null);
@@ -86,11 +99,16 @@ export default function Spar({
           return;
         }
         const ms = r.offset === null ? "" : `${Math.round(Math.abs(r.offset))} ms ${r.offset < 0 ? "early" : "late"}`;
-        const well = was === "lie" ? r.score >= SPAR_LIE_GOOD : r.score >= SPAR_GOOD;
+        const well = was === "lie" || was === "hang" ? r.score >= SPAR_LIE_GOOD : r.score >= SPAR_GOOD;
         setNote({ id: i, text: sparNote(r.offset, r.score, was), ms, good: well });
       },
       onLate: (i, r) => {
         setNote({ id: i + 0.5, text: "Too late. Go as it lands, not after.", ms: `${Math.round(r.offset ?? 0)} ms late`, good: false });
+      },
+      onPause: () => setBlow(null),
+      onHeld: () => {
+        waiting = true;
+        setHeld(true);
       },
       onDeathblowStart: () => {
         setNote(null);
@@ -116,7 +134,7 @@ export default function Spar({
         audio.unlock();
         engine.tap(t);
       },
-      () => ended || lying,
+      () => ended || lying || waiting,
     );
     // Held sideways there is no room to swing, the same as in a fight.
     let lying = false;
@@ -181,6 +199,11 @@ export default function Spar({
                   Tap the instant it meets the <span className="text-gold-bright">gold line</span>.
                 </>
               )}
+              {!blow && lesson === "hang" && (
+                <>
+                  This one <span className="text-gold-bright">hangs</span> halfway. Wait until it moves again.
+                </>
+              )}
               {!blow && lesson === "lie" && (
                 <>
                   This one lies first. The edge <span className="text-gold-bright">flashes</span> when it is real.
@@ -209,6 +232,19 @@ export default function Spar({
             <p className="font-display text-2xl font-bold tracking-[0.14em] text-gold-bright uppercase">Turn it upright</p>
             <p className="text-xl text-bone">The blade needs the height.</p>
           </div>
+        )}
+
+        {held && !sideways && !learned && (
+          <button
+            type="button"
+            data-notap
+            autoFocus
+            onClick={() => comeBackRef.current()}
+            className="fade-in absolute inset-0 z-20 flex w-full cursor-pointer flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center"
+          >
+            <span className="font-display text-2xl font-bold tracking-[0.14em] text-gold-bright uppercase">The lesson waits</span>
+            <span className="text-xl text-bone">Tap when you are ready.</span>
+          </button>
         )}
 
         {learned && (

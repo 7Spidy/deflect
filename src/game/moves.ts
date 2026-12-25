@@ -124,7 +124,7 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
   heavy: {
     id: "heavy",
     name: "Heavy Hand",
-    hint: "slow blows that hang",
+    hint: "long waits and slow blows",
     hold: [0.7, 0.85],
     swing: [0.9],
     jitter: 0.1,
@@ -291,14 +291,14 @@ export interface RoundRanges {
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
-/** A deck of omens: plain nights twice, everything else once. Eight cards, so they drift across the weekdays. */
+/** A deck of omens: clear nights and Blood Moons twice, everything else once. */
 const OMEN_DECK: readonly OmenId[] = ["clear", "clear", "bloodMoon", "longNight", "thinVeil", "steadyHand", "ashfall", "bloodMoon"];
 
 /** Today's omen. Depends on the date seed only, so every guardian shares it. */
 export function omenFor(seed: string): Omen {
   const night = nightOf(seed);
   if (night !== null) {
-    const id = dealt("omen", night, OMEN_DECK);
+    const id = dealt("omen", night, OMEN_DECK, [1, 7]);
     return OMENS.find((o) => o.id === id) ?? OMENS[0];
   }
   const total = OMENS.reduce((s, o) => s + o.weight, 0);

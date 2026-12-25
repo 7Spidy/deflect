@@ -4,7 +4,7 @@ import type { Strike } from "./generator";
 /**
  * The warm-up a first-time player gets instead of a page of rules: the first
  * blow answers itself so they see the moment, then slow ones until two land, then
- * one that lies first, then a Deathblow, which is how every fight should end.
+ * one that lies first and one that hangs, then a Deathblow, which is how every fight should end.
  * Nothing here is saved or scored.
  */
 const slow = (index: number, holdMs: number, swingMs: number): Strike => ({
@@ -32,13 +32,13 @@ export const SPAR_DEMOS = 1;
 /** A blow counts as learned from Clean upward. */
 export const SPAR_GOOD = 75;
 export const SPAR_GOAL = 2;
-/** Tries at the blow that lies before the lesson moves on. */
-export const SPAR_LIE_TRIES = 3;
+/** Tries at the blow that lies, and at the one that hangs, before the lesson moves on. */
+export const SPAR_LIE_TRIES = 2;
 
 /** The lie is learned by a parry that at least glances. Tapping at the flash does not. */
 export const SPAR_LIE_GOOD = 40;
 
-export type Lesson = "watch" | "parry" | "lie";
+export type Lesson = "watch" | "parry" | "lie" | "hang";
 
 export interface Course {
   lesson: Lesson;
@@ -51,9 +51,13 @@ export interface Course {
 
 export const newCourse = (): Course => ({ lesson: "watch", held: 0, seen: 0, over: false });
 
+/** How long the lesson's blade hangs, when the night has no length of its own. */
+export const SPAR_HANG_MS = 340;
+
 /** The next blow of the lesson, or null when there is nothing left to teach. */
-export function sparStrike(c: Course, index: number): Strike | null {
+export function sparStrike(c: Course, index: number, hangMs = SPAR_HANG_MS): Strike | null {
   if (c.over) return null;
+  if (c.lesson === "hang") return { ...slow(index, 700, 560), stall: { atMs: 300, durMs: hangMs } };
   if (c.lesson !== "lie") return slow(index, ...SHAPE[Math.min(SHAPE.length - 1, index)]);
   return { ...slow(index, 1150, 480), feint: { atMs: 320, durMs: FEINT_DURATION_MS } };
 }
@@ -67,7 +71,9 @@ export function sparStep(c: Course, score: number): Course {
     if (held >= SPAR_GOAL || seen >= SHAPE.length - 1) return { lesson: "lie", held, seen: 0, over: false };
     return { ...c, held, seen };
   }
-  return { ...c, seen, over: score >= SPAR_LIE_GOOD || seen >= SPAR_LIE_TRIES };
+  const passed = score >= SPAR_LIE_GOOD || seen >= SPAR_LIE_TRIES;
+  if (c.lesson === "lie") return passed ? { ...c, lesson: "hang", seen: 0 } : { ...c, seen };
+  return { ...c, seen, over: passed };
 }
 
 /** What to say after a warm-up blow. */
@@ -75,6 +81,8 @@ export function sparNote(offset: number | null, score: number, lesson: Lesson = 
   if (lesson === "lie" && offset !== null && offset < -400) return "That one was a lie. Wait for the flash.";
   if (lesson === "lie" && score >= SPAR_LIE_GOOD) return "You waited it out.";
   if (lesson === "lie" && offset !== null && offset < 0) return "The flash means it is coming. Tap when it lands.";
+  if (lesson === "hang" && offset !== null && offset < -90) return "It was still hanging. Wait until it moves again.";
+  if (lesson === "hang" && score >= SPAR_LIE_GOOD) return "You let it hang.";
   if (offset === null) return "No tap. Touch anywhere as the blade lands.";
   if (score >= 95) return "Dead on.";
   if (score >= SPAR_GOOD) return "That holds.";

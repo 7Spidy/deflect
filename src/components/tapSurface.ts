@@ -29,6 +29,10 @@ export function bindTaps(
     e.preventDefault();
     if (!e.repeat) onTap(e.timeStamp);
   };
+  // A screen reader's double tap may send only a click, with no pointer behind it.
+  const onClick = (e: MouseEvent) => {
+    if (e.detail === 0 && !blocked() && e.target instanceof Element && e.target.closest("[data-parry]")) onTap(e.timeStamp);
+  };
   // Belt and braces against double-tap zoom, scroll, selection, callouts.
   const block = (e: Event) => {
     if (!isControl(e.target)) e.preventDefault();
@@ -37,9 +41,11 @@ export function bindTaps(
 
   surface.addEventListener("pointerdown", onPointerDown, { passive: false });
   kinds.forEach((k) => surface.addEventListener(k, block, { passive: false }));
+  surface.addEventListener("click", onClick);
   window.addEventListener("keydown", onKeyDown);
   return () => {
     surface.removeEventListener("pointerdown", onPointerDown);
+    surface.removeEventListener("click", onClick);
     kinds.forEach((k) => surface.removeEventListener(k, block));
     window.removeEventListener("keydown", onKeyDown);
   };

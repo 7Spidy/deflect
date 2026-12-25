@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { GameAudio } from "@/game/audio";
 import { BOSSES, type Boss } from "@/game/bosses";
 import { ROUNDS_PER_RUN } from "@/game/config";
-import { tagline } from "@/game/copy";
+import { tagline, whatChanged } from "@/game/copy";
 import {
   bossForDate,
   dailySeed,
@@ -22,11 +22,13 @@ import { runFinished, type DeathblowResult } from "@/game/stagger";
 import { applyRun, emptyStats, liveStreak, type Stats } from "@/game/stats";
 import {
   clearDaily,
+  hasSeenFullFight,
   hasSeenHowTo,
   isUnfinished,
   loadDaily,
   loadMuted,
   loadStats,
+  markFullFightSeen,
   markHowToSeen,
   pruneDaily,
   saveDaily,
@@ -35,6 +37,7 @@ import {
   settleOwed,
   type DailyRecord,
 } from "@/game/storage";
+import ChangedModal from "./ChangedModal";
 import Encounter from "./Encounter";
 import GuardianPortrait from "./GuardianPortrait";
 import Results from "./Results";
@@ -109,6 +112,8 @@ export default function Game() {
   const [finished, setFinished] = useState<Finished | null>(null);
   const [muted, setMuted] = useState(false);
   const [showStats, setShowStats] = useState(false);
+  /** Once, for anyone who learned the shorter fights: what is different now. */
+  const [showChanged, setShowChanged] = useState(false);
   /** The warm-up was opened from the title by choice, so it returns there. */
   const [sparOnly, setSparOnly] = useState(false);
 
@@ -198,7 +203,10 @@ export default function Game() {
   const launchDaily = () => {
     if (!boot) return;
     // Read it again: another tab may have fought today since this one opened.
-    const rec = loadDaily(boot.date);
+    // With storage blocked there is nothing to read, and what this page holds is all there is.
+    const held = dailyRef.current;
+    const saved = loadDaily(boot.date);
+    const rec = held?.date === boot.date && held.results.length > saved.results.length ? held : saved;
     dailyRef.current = rec;
     setDaily(rec);
     setStats(loadStats());
@@ -227,8 +235,14 @@ export default function Game() {
       setScreen("spar");
       return;
     }
+    if (todaysShape().finale && !hasSeenFullFight() && !daily?.results.length) {
+      setShowChanged(true);
+      return;
+    }
     launchDaily();
   };
+
+  const todaysShape = () => shapeFor(dailySeed(boot?.date ?? ""));
 
   const openSpar = () => {
     audio().unlock();
@@ -238,6 +252,7 @@ export default function Game() {
 
   const endSpar = () => {
     markHowToSeen();
+    if (todaysShape().finale) markFullFightSeen();
     audio().unlock();
     if (sparOnly) setScreen("title");
     else launchDaily();
@@ -336,6 +351,7 @@ export default function Game() {
     );
   }
 
+  const lastTime = boot.override ? undefined : stats.foes[boot.boss.id]?.last;
   const partial = (daily?.results.length ?? 0) > 0;
   const streak = boot.override ? 0 : liveStreak(stats, boot.date);
   const lastNight = !boot.override && boot.date !== toDateString(new Date());
@@ -384,6 +400,11 @@ export default function Game() {
                     ? "The guardian is staggered. The Deathblow awaits."
                     : `Round ${roundOf(daily?.results.length ?? 0, todayShape) + 1} of ${ROUNDS_PER_RUN} awaits.`}
                   {lastNight && " Last night's fight still counts until 3 AM."}
+                </p>
+              )}
+              {lastTime !== undefined && !partial && (
+                <p className="text-lg text-ash">
+                  Last time against it: <span className="text-bone tabular-nums">{lastTime}</span>
                 </p>
               )}
               {streak > 0 && (
@@ -467,6 +488,22 @@ export default function Game() {
             if (daily?.done) showDaily(daily);
           }}
           onStats={() => setShowStats(true)}
+        />
+      )}
+
+      {showChanged && (
+        <ChangedModal
+          lines={whatChanged(todayShape)}
+          onFight={() => {
+            markFullFightSeen();
+            setShowChanged(false);
+            launchDaily();
+          }}
+          onWarmUp={() => {
+            setShowChanged(false);
+            setSparOnly(false);
+            setScreen("spar");
+          }}
         />
       )}
 

@@ -247,7 +247,7 @@ describe("the warm-up", () => {
       step();
     }
     expect(r.done).toBe(true);
-    expect(seen).toEqual(["watch", ...Array<string>(SPAR_GOAL).fill("parry"), "lie"]);
+    expect(seen).toEqual(["watch", ...Array<string>(SPAR_GOAL).fill("parry"), "lie", "hang"]);
     expect(results.every((x) => x.score === 100)).toBe(true);
     expect(onStagger).not.toHaveBeenCalled();
     expect(onRoundEnd).not.toHaveBeenCalled();

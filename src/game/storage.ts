@@ -14,6 +14,7 @@ const LEGACY_DAILY_PREFIX = `${PREFIX}daily:`;
 const STATS_KEY = `${PREFIX}stats`;
 /** Named for the warm-up, so players from the page-of-rules days see it once. */
 const HOWTO_KEY = `${PREFIX}seenWarmUp`;
+const FULL_FIGHT_KEY = `${PREFIX}seenFullFight`;
 const MUTED_KEY = `${PREFIX}muted`;
 
 export interface DailyRecord {
@@ -162,6 +163,9 @@ export function saveStats(stats: Stats): void {
 
 export const hasSeenHowTo = () => read<boolean>(HOWTO_KEY) === true;
 export const markHowToSeen = () => write(HOWTO_KEY, true);
+/** Whether this player has been told that the fight grew (see shape.ts). */
+export const hasSeenFullFight = () => read<boolean>(FULL_FIGHT_KEY) === true;
+export const markFullFightSeen = () => write(FULL_FIGHT_KEY, true);
 export const loadMuted = () => read<boolean>(MUTED_KEY) === true;
 export const saveMuted = (muted: boolean) => write(MUTED_KEY, muted);
 

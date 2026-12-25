@@ -1,4 +1,4 @@
-import { dayNumber } from "./daily";
+import { bossForDate, dayNumber } from "./daily";
 import {
   GRADES,
   gradeFor,
@@ -25,6 +25,8 @@ export interface Stats {
   bestScore: number | null;
   /** The last run beat a best that was already on record. */
   freshBest: boolean;
+  /** By guardian id: the last score against it, and the one before that. */
+  foes: Record<string, { last: number; before: number | null }>;
 }
 
 export function emptyStats(): Stats {
@@ -40,6 +42,7 @@ export function emptyStats(): Stats {
     deathblows: 0,
     bestScore: null,
     freshBest: false,
+    foes: {},
   };
 }
 
@@ -60,6 +63,7 @@ export function applyRun(
   const currentStreak = gap === 1 ? stats.currentStreak + 1 : 1;
   const score = runScore(results);
   const grade = gradeFor(score);
+  const foe = bossForDate(date).id;
   const taps = results.filter(isCountedTap);
   return {
     played: stats.played + 1,
@@ -73,6 +77,7 @@ export function applyRun(
     deathblows: (stats.deathblows ?? 0) + (deathblowLanded ? 1 : 0),
     bestScore: Math.max(stats.bestScore ?? 0, score),
     freshBest: stats.bestScore !== null && score > stats.bestScore,
+    foes: { ...stats.foes, [foe]: { last: score, before: stats.foes?.[foe]?.last ?? null } },
   };
 }
 

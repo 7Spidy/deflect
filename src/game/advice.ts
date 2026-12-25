@@ -1,9 +1,11 @@
 import type { Boss } from "./bosses";
+import { deathblowBeat } from "./copy";
 import { MISS_WINDOW_MS, PERFECT_WINDOW_MS, RAISE_MS } from "./config";
 import { generateEncounter, impactOffsetMs, type Strike } from "./generator";
 import { MOVES, moveFor, planDay } from "./moves";
 import { runScore, type StrikeResult } from "./scoring";
 import { roundOf, shapeFor } from "./shape";
+import type { DeathblowResult } from "./stagger";
 
 /**
  * The one thing that would have helped most, in a sentence. Each habit is
@@ -47,6 +49,7 @@ export function readRun(
   boss: Boss,
   /** Which timing each strike was finally fought on (see generateEncounter). */
   attempts: readonly number[] = [],
+  deathblow: DeathblowResult | null = null,
 ): Reading | null {
   if (results.length === 0) return null;
   const shape = shapeFor(seed);
@@ -110,7 +113,14 @@ export function readRun(
   const [cost, line] = options.reduce((a, b) => (b[0] > a[0] ? b : a));
   const score = runScore(results);
   let advice = line;
-  if (score >= 95) advice = "Nothing to correct. Do it again tomorrow.";
+  const missed = deathblow && !deathblow.landed;
+  if (missed && (score >= 95 || cost < 60)) {
+    const { offset } = deathblow;
+    advice =
+      offset === null
+        ? `The Deathblow never came. Strike on the ${deathblowBeat()}.`
+        : `Only the Deathblow got away, ${Math.round(Math.abs(offset))} ms ${offset < 0 ? "early" : "late"}. Strike on the ${deathblowBeat()}.`;
+  } else if (score >= 95) advice = "Nothing to correct. Do it again tomorrow.";
   else if (cost < 60) {
     const id = Object.values(MOVES).find((m) => m.name === worst.move)?.id;
     const move = id && moveFor(id, perRound);

@@ -45,7 +45,7 @@ export default function StaggerBar({
         <div className="relative h-2 w-full overflow-hidden bg-ash/25">
           <div
             className={`absolute inset-y-0 left-1/2 -translate-x-1/2 transition-[width] duration-300 ease-out ${fill} ${
-              near ? "animate-pulse shadow-[0_0_10px_rgba(243,220,154,0.8)]" : ""
+              near ? "motion-safe:animate-pulse shadow-[0_0_10px_rgba(243,220,154,0.8)]" : ""
             } ${broken && !deathblow ? "shadow-[0_0_12px_rgba(217,87,74,0.9)]" : ""}`}
             style={{ width: `${pct}%` }}
           />
