@@ -16,7 +16,7 @@ for(let i=0;i<n;i++){const date=add(base,i),name=names[i%names.length],p=P[name]
  const fr=document.createElement('iframe');fr.width=W;fr.height=H;fr.style.width=W+'px';fr.style.height=H+'px';fr.allow='autoplay; clipboard-write; web-share';fr.src='/?debug=1&date='+date+(q.get('x')||'');f.append(fr);
  fr.onload=()=>{const w=fr.contentWindow,d=w.document;r.state='title';w.history.back=()=>{};let t0=0;const dt=[],work=[],tapToFrame=[];let last=0;const o=w.requestAnimationFrame.bind(w);let inStrike=false;
   w.requestAnimationFrame=cb=>o(t=>{const a=w.performance.now();cb(t);const b=w.performance.now();work.push(b-a)});
-  (function tick(t){if(last)dt.push(t-last);last=t;o(tick)})(0);
+  r.over=0;(function tick(t){if(last){dt.push(t-last);const pre=d.querySelector('pre'),b=[...d.querySelectorAll('.card-scrim')][0];if(pre&&b&&/phase\s+(raise|hold)/.test(pre.textContent)&&+w.getComputedStyle(b).opacity>.4)r.over=Math.round(r.over+t-last)}last=t;o(tick)})(0);
   const css=d.createElement('style');css.textContent=(q.get('dbg')==='1'?'':'pre{opacity:0}');d.head.append(css);
   const btn=t=>[...d.querySelectorAll('button')].find(b=>b.textContent.trim().toLowerCase().startsWith(t));
   if(q.get('start')!=='0')setTimeout(()=>{(btn('begin')||btn('continue'))?.click();setTimeout(()=>{btn('stand ready')?.click();r.state='fight';t0=performance.now();dt.length=0;work.length=0;},300)},1200);
