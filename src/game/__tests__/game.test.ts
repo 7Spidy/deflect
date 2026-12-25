@@ -1244,11 +1244,12 @@ describe("living portrait (pure parts)", () => {
       q.observe(16, now);
     }
     expect(q.level).toBe(0);
-    // Slow frames: steps down, one level at a time, never up, bottoms out.
+    // Slow frames that each step eases: down one level at a time, never up, bottoms out.
     const seen = new Set<number>();
     for (let i = 0; i < 2000; i++) {
-      now += 28;
-      q.observe(28, now);
+      const dt = 34 - q.level * 4;
+      now += dt;
+      q.observe(dt, now);
       expect(q.level).toBeGreaterThanOrEqual(level);
       expect(q.level - level).toBeLessThanOrEqual(1);
       level = q.level;
@@ -1263,6 +1264,18 @@ describe("living portrait (pure parts)", () => {
       q.observe(8, now);
     }
     expect(q.level).toBe(3);
+  });
+
+  it("gives the whole picture back when drawing less bought nothing", () => {
+    // A phone saving power shows 30 frames a second however little is drawn.
+    const q = new AdaptiveQuality();
+    const seen = new Set<number>();
+    for (let now = 0; now < 40_000; now += 100 / 3) {
+      q.observe(100 / 3, now);
+      seen.add(q.level);
+    }
+    expect(seen.has(3)).toBe(true);
+    expect(q.level).toBe(0);
   });
 
   it("adaptive quality ignores a hitch or a hidden tab", () => {

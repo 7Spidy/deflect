@@ -42,6 +42,8 @@ export interface ResultsProps {
   /** Fight some other one. */
   onPracticeOther: () => void;
   onShowDaily: () => void;
+  /** Tonight's own fight is still to be fought (or finished): go to it. */
+  onTonight: () => void;
   onStats: () => void;
 }
 
@@ -270,7 +272,12 @@ export default function Results(props: ResultsProps) {
         </section>
 
         <div className="flex flex-wrap justify-center gap-3">
-          <button type="button" className={mode === "practice" ? "btn btn-primary" : "btn"} onClick={props.onPractice}>
+          {mode === "practice" && !props.hasDailyResult && (
+            <button type="button" className="btn btn-primary" onClick={props.onTonight}>
+              Tonight&apos;s fight
+            </button>
+          )}
+          <button type="button" className={mode === "practice" && props.hasDailyResult ? "btn btn-primary" : "btn"} onClick={props.onPractice}>
             {mode === "practice" ? "Practice again" : "Practice"}
           </button>
           {mode === "practice" && (

@@ -414,14 +414,21 @@ export const QUALITY_STEPS: readonly QualityStep[] = [
 
 /**
  * Steps quality down when frames run long. Rolling average of rAF deltas; if
- * it stays above 20 ms for a full second, drop one step. Never steps back up
- * in the same session.
+ * it stays above 20 ms for a full second, drop one step. A phone does not step
+ * back up when it feels better, only when all the steps together bought nothing:
+ * then the frames were never slow, the screen is (a phone saving power shows 30
+ * a second whatever is drawn), and it gets the whole picture back for good.
  */
 export class AdaptiveQuality {
   private window: number[] = [];
   private overSince: number | null = null;
   private idx = 0;
+  /** The average that first called for less. */
+  private before = 0;
+  private bottomAt: number | null = null;
+  private settled = false;
 
+  static readonly SETTLE_MS = 6000;
   static readonly THRESHOLD_MS = 20;
   static readonly SUSTAIN_MS = 1000;
   static readonly WINDOW = 30;
@@ -445,6 +452,15 @@ export class AdaptiveQuality {
     if (this.window.length > AdaptiveQuality.WINDOW) this.window.shift();
     if (this.window.length < 10) return false;
     const avg = this.window.reduce((a, b) => a + b, 0) / this.window.length;
+    if (this.settled) return false;
+    if (this.bottomAt !== null) {
+      // Long enough for every saving to be in place, pixels included.
+      if (now - this.bottomAt < AdaptiveQuality.SETTLE_MS) return false;
+      this.settled = true;
+      if (avg < this.before * 0.9) return false;
+      this.idx = 0;
+      return true;
+    }
     if (avg <= AdaptiveQuality.THRESHOLD_MS) {
       this.overSince = null;
       return false;
@@ -454,7 +470,9 @@ export class AdaptiveQuality {
     this.overSince = null;
     this.window.length = 0;
     if (this.idx < QUALITY_STEPS.length - 1) {
+      if (this.idx === 0) this.before = avg;
       this.idx += 1;
+      if (this.idx === QUALITY_STEPS.length - 1) this.bottomAt = now;
       return true;
     }
     return false;

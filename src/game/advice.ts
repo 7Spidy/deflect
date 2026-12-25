@@ -43,6 +43,21 @@ function median(values: readonly number[]): number {
 
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
+/** Nothing big to fix: the round that slipped and which way, or how wide the taps fell. */
+function smallThings(results: readonly StrikeResult[], worst: RoundLine, perRound: number): string {
+  const from = (worst.round - 1) * perRound;
+  const there = results.slice(from, from + perRound).flatMap((r) => (r.offset === null ? [] : [r.offset]));
+  const mid = Math.round(there.reduce((s, o) => s + o, 0) / Math.max(1, there.length));
+  const oneWay = there.length >= 3 && there.filter((o) => Math.sign(o) === Math.sign(mid)).length >= perRound - 1;
+  if (oneWay && Math.abs(mid) >= 25) {
+    const hint = Object.values(MOVES).find((m) => m.name === worst.move);
+    return `${worst.move} caught you ${Math.abs(mid)} ms ${mid < 0 ? "early" : "late"}: ${hint ? moveFor(hint.id, perRound).hint : "watch its rhythm"}.`;
+  }
+  const taps = results.flatMap((r) => (r.offset === null ? [] : [Math.abs(r.offset)]));
+  const wide = Math.round(taps.reduce((s, o) => s + o, 0) / Math.max(1, taps.length));
+  return `Your taps fall about ${wide} ms to either side. Watch the gold line, not the sword.`;
+}
+
 export function readRun(
   results: readonly StrikeResult[],
   seed: string,
@@ -121,10 +136,6 @@ export function readRun(
         ? `The Deathblow never came. Strike on the ${deathblowBeat()}.`
         : `Only the Deathblow got away, ${Math.round(Math.abs(offset))} ms ${offset < 0 ? "early" : "late"}. Strike on the ${deathblowBeat()}.`;
   } else if (score >= 95) advice = "Nothing to correct. Do it again tomorrow.";
-  else if (cost < 60) {
-    const id = Object.values(MOVES).find((m) => m.name === worst.move)?.id;
-    const move = id && moveFor(id, perRound);
-    advice = `${worst.move} cost you most: ${move ? move.hint : "watch its rhythm"}.`;
-  }
+  else if (cost < 60) advice = smallThings(results, worst, perRound);
   return { advice, best, worst };
 }

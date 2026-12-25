@@ -82,7 +82,7 @@ export const IDLE_STRIKES = 3;
  * Judging always uses the real impact time.
  */
 export const DISPLAY_LEAD_FRAMES = 1.5;
-export const DISPLAY_LEAD_MAX_MS = 25;
+export const DISPLAY_LEAD_MAX_MS = 40;
 /** An early tap further out than this gets its own tick at once; the clash still waits for the steel. */
 export const EARLY_TICK_MS = 45;
 

@@ -5,6 +5,7 @@ import {
   FEINT_LEAD_MS,
   FEINT_MIN_HOLD_MS,
   FEINT_TAIL_MS,
+  FREE_VOIDS,
   RAISE_MS,
   ROUNDS_PER_RUN,
   STALL_AT_FRACTION,
@@ -13,7 +14,7 @@ import {
 } from "./config";
 import { moveFor, planDay, roundRanges, shapeAt, spread, tellSlot, type DayPlan } from "./moves";
 import { seededRng } from "./prng";
-import { HANG_JITTER_MS, STALL_TAIL_MS } from "./rules";
+import { HANG_JITTER_MS, STALL_LEAD_FRACTION, STALL_TAIL_MS } from "./rules";
 import { roundOf, shapeFor } from "./shape";
 
 export interface Feint {
@@ -120,7 +121,9 @@ export function generateStrike(
   const holdU = spread(shapeAt(move.hold, k, perRound), jitter, holdRoll);
   const swingU = spread(shapeAt(move.swing, k, perRound), jitter, swingRoll);
   const holdMs = Math.round(lerp(lo, holdMax, holdU));
-  const swingMs = Math.round(lerp(swingMin, swingMax, swingU));
+  const rolled = Math.round(lerp(swingMin, swingMax, swingU));
+  // A blow that hangs takes the travel it needs on both sides of the hang.
+  const swingMs = kind === "stall" && day.fair ? Math.max(rolled, Math.ceil(STALL_TAIL_MS / (1 - STALL_LEAD_FRACTION))) : rolled;
 
   const feint: Feint | null = hasFeint
     ? {
@@ -159,10 +162,13 @@ export function generateEncounter(
 ): Strike[] {
   const plan = planDeception(seed, boss, day);
   const strikes: Strike[] = [];
+  let taken = 0;
   for (let i = 0; i < shapeFor(seed).total; i++) {
     const attempt = attempts[i] ?? 0;
-    // Having watched it lie once must not tell you that it will lie again.
-    const honest = day.fair && attempt > 0 && plan[i] !== null && seededRng(`${seed}|${boss.id}|again|${i}|${attempt}`)() < 0.5;
+    taken += attempt;
+    // Having watched it lie once must not tell you that it will lie again. But a
+    // fight stepped out of again and again, by whatever door, sheds no more lies.
+    const honest = day.fair && taken <= FREE_VOIDS && attempt > 0 && plan[i] !== null && seededRng(`${seed}|${boss.id}|again|${i}|${attempt}`)() < 0.5;
     strikes.push(generateStrike(seed, boss, i, attempt, honest ? null : plan[i], day));
   }
   return strikes;

@@ -506,6 +506,10 @@ export default function Game() {
           onShowDaily={() => {
             if (daily?.done) showDaily(daily);
           }}
+          onTonight={() => {
+            window.scrollTo(0, 0);
+            setScreen("title");
+          }}
           onStats={() => setShowStats(true)}
         />
       )}

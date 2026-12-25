@@ -33,7 +33,10 @@ describe("fair reads", () => {
     for (const date of dates(NEW_RULES_FROM, 730)) {
       for (const s of encounter(date)) {
         expect(s.swingMs).toBeGreaterThanOrEqual(READ_SWING_MS);
-        if (s.stall) expect(s.swingMs - s.stall.atMs).toBeGreaterThanOrEqual(STALL_TAIL_MS);
+        if (!s.stall) continue;
+        expect(s.swingMs - s.stall.atMs).toBeGreaterThanOrEqual(STALL_TAIL_MS);
+        // And enough is seen first that the hang reads as a hang.
+        expect(s.stall.atMs / s.swingMs).toBeGreaterThan(0.37);
       }
     }
   });
@@ -141,9 +144,10 @@ describe("advice", () => {
     });
     expect(drawn).toMatch(/False starts/);
   });
-  it("falls back to the weakest move, and never uses a dash", () => {
-    const line = say((i) => (i % 2 === 0 ? 55 : -55));
-    expect(Object.values(MOVES).some((m) => line.startsWith(m.name))).toBe(true);
+  it("with nothing big to fix it says how wide, or where and which way, and never uses a dash", () => {
+    expect(say((i) => (i % 2 === 0 ? 55 : -55))).toMatch(/about 55 ms to either side/);
+    const line = say((i) => (i >= 12 && i < 16 ? 70 : i % 2 === 0 ? 65 : -65));
+    expect(Object.values(MOVES).some((m) => line.startsWith(`${m.name} caught you 70 ms late`))).toBe(true);
     for (const f of [() => 0, () => 90, () => null]) expect(say(f)).not.toMatch(/[–—]/);
   });
   it("the warm-up says which way a tap missed", () => {

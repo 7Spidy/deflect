@@ -183,7 +183,8 @@ describe("stepping out from under a blade", () => {
       const seed = dailySeed(addDays(NEW_RULES_FROM, d));
       const boss = bossForWeekday(0);
       const plan = planDeception(seed, boss);
-      generateEncounter(seed, boss, plan.map(() => 1)).forEach((s, i) => {
+      plan.forEach((_, i) => {
+        const s = generateEncounter(seed, boss, plan.map((_, j) => (j === i ? 1 : 0)))[i];
         if (!plan[i]) expect(s.feint ?? s.stall).toBeNull();
         else if (s.feint || s.stall) kept++;
         else dropped++;
@@ -191,6 +192,25 @@ describe("stepping out from under a blade", () => {
     }
     expect(kept / (kept + dropped)).toBeGreaterThan(0.35);
     expect(kept / (kept + dropped)).toBeLessThan(0.65);
+  });
+  it("hiding the page under every lie sheds no more of them than the free steps back", () => {
+    for (let d = 0; d < 60; d++) {
+      const seed = dailySeed(addDays(NEW_RULES_FROM, d));
+      const boss = bossForWeekday(0);
+      const plan = planDeception(seed, boss);
+      const attempts = plan.map(() => 0);
+      let faced = 0;
+      for (let i = 0; i < plan.length; i++) {
+        const lies = () => {
+          const s = generateEncounter(seed, boss, attempts)[i];
+          return s.feint !== null || s.stall !== null;
+        };
+        // Three tries a blow: the phone is locked and opened again each time.
+        for (let t = 0; t < 3 && lies(); t++) attempts[i] += 1;
+        if (lies()) faced += 1;
+      }
+      expect(plan.filter(Boolean).length - faced).toBeLessThanOrEqual(FREE_VOIDS);
+    }
   });
 });
 
