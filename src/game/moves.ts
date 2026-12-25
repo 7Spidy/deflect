@@ -349,6 +349,9 @@ export function planDay(seed: string, boss: Boss): DayPlan {
   }
 
   const moves: MoveId[] = [];
+  // From the new rules on nothing runs back to back, the favourite included.
+  if (fair && forced.has(PHASE_TWO_ROUND - 1) && forced.delete(PHASE_TWO_ROUND)) forced.add(PHASE_TWO_ROUND + 1);
+  const crowded = (r: number) => fair && (moves[r - 1] === signature || forced.has(r + 1));
   for (let r = 0; r < ROUNDS_PER_RUN; r++) {
     const sigRoll = rng();
     const poolRoll = rng();
@@ -356,7 +359,7 @@ export function planDay(seed: string, boss: Boss): DayPlan {
       moves.push("measured");
       continue;
     }
-    if (forced.has(r) || sigRoll < SIGNATURE_CHANCE) {
+    if (forced.has(r) || (sigRoll < SIGNATURE_CHANCE && !crowded(r))) {
       moves.push(signature);
       continue;
     }
