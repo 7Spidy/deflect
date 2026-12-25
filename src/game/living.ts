@@ -466,7 +466,7 @@ export class AdaptiveQuality {
 /* ------------------------------------------------------------------ */
 
 /** How long a blow keeps the whole portrait redrawn every frame. */
-const REACT_MS = 700;
+const REACT_MS = 320;
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
 
@@ -759,7 +759,7 @@ export class LivingPortrait {
     let off = this.off;
     // It breathes over seconds, so a calm frame redraws only half the body, top and
     // bottom in turn. When it reacts to a blow every frame gets all of it.
-    let whole = now - this.kickAt < REACT_MS;
+    let whole = this.kickKind !== "strikeStart" && now - this.kickAt < REACT_MS;
     if (!off || off.width !== ow || off.height !== oh) {
       off = document.createElement("canvas");
       off.width = ow;
