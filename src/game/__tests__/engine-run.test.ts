@@ -265,6 +265,30 @@ describe("the warm-up", () => {
   });
 });
 
+describe("the end of the fight", () => {
+  const last = FULL_SHAPE.total - 1;
+  const markOf = (r: Rig) => Number(/mark in (-?\d+) ms/.exec(r.engine.debug().phase)?.[1] ?? Number.NaN);
+  it("a Deathblow that lands fells the guardian, and only then does the fight close", () => {
+    const deathblow = vi.fn();
+    const audio = new Proxy({}, { get: (_t, k) => (k === "deathblow" ? deathblow : () => {}) }) as never;
+    const r = rig({ startIndex: FULL_SHAPE.total, stagger: { value: 100, brokeAt: last }, audio });
+    until(() => markOf(r) <= 0);
+    r.engine.tap(clock + markOf(r));
+    const at = clock;
+    expect(deathblow).toHaveBeenCalledWith(true, true);
+    until(() => r.done);
+    expect(clock - at).toBeGreaterThan(3000);
+    expect(clock - at).toBeLessThan(3600);
+  });
+  it("a guardian that kept its feet gets no Deathblow", () => {
+    const starts = vi.fn();
+    const r = rig({ startIndex: last, stagger: { value: 20, brokeAt: null }, onDeathblowStart: starts });
+    until(() => r.done);
+    expect(starts).not.toHaveBeenCalled();
+    expect(r.blow).toBeNull();
+  });
+});
+
 describe("the Deathblow's one slip", () => {
   const owed = { stagger: { value: 100, brokeAt: 5 }, startIndex: 6 } as const;
   const markIn = (r: Rig) => {

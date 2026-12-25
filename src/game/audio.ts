@@ -551,7 +551,8 @@ export class GameAudio {
   }
 
   /** Deathblow outcome: a ringing gong and a deep cut, or a dull rebound. */
-  deathblow(landed: boolean): void {
+  /** `fells`: it ends the fight, so the guardian goes down after it. */
+  deathblow(landed: boolean, fells = false): void {
     if (!this.ctx || !this.master) return;
     if (landed) {
       this.crack();
@@ -564,6 +565,13 @@ export class GameAudio {
         this.tone(110 * r, 0.02, l, d);
       }
       this.tone(55, 0, 0.3, 1.6, "sine", 36);
+      if (fells) {
+        // A long breath out, and the bell of it settling.
+        this.hiss(0.55, 1.7, 0.07, "lowpass", 1400, 160);
+        this.tone(82.4, 0.6, 0.12, 2.4, "sine", 41.2);
+        this.tone(220, 1.25, 0.05, 2.2);
+        this.tone(330, 1.25, 0.035, 2);
+      }
     } else {
       this.thud();
       this.tone(90, 0.05, 0.12, 0.8, "sawtooth", 60);

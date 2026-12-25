@@ -122,7 +122,8 @@ body {
   }
   .rise-in,
   .fade-in,
-  .feedback-pop {
+  .feedback-pop,
+  .card-scrim::before {
     animation: none;
   }
 }
@@ -205,6 +206,7 @@ body {
   position: absolute;
   inset: -3.5rem 0;
   z-index: -1;
+  animation: fade-in 0.45s ease-out both;
   background: linear-gradient(180deg, rgba(6, 5, 8, 0) 0%, rgba(6, 5, 8, 0.8) 26%, rgba(6, 5, 8, 0.8) 74%, rgba(6, 5, 8, 0) 100%);
 }
 
