@@ -154,6 +154,7 @@ export class Scene {
     col: "255,226,150",
   }));
   private flash: Flash | null = null;
+  private falling: { start: number; dur: number; last: number } | null = null;
   private edge: { start: number; dur: number; alpha: number } | null = null;
   private shake: { start: number; dur: number; mag: number } | null = null;
   private zoom: { start: number; dur: number } | null = null;
@@ -456,6 +457,34 @@ export class Scene {
     }
   }
 
+  /** The guardian goes to embers over `dur` ms from `start` (its body fades with `presence`). */
+  fall(start: number, dur: number): void {
+    this.falling = { start, dur, last: start };
+  }
+
+  /** Embers lifting off the body while it goes, from the shoulders down. */
+  private shedEmbers(raw: number, t: number, l: Layout): void {
+    const f = this.falling;
+    if (!f || raw < f.start || raw > f.start + f.dur * 0.85) return;
+    const every = this.reducedMotion ? 60 : 10;
+    while (f.last < raw) {
+      f.last += every;
+      const down = (f.last - f.start) / f.dur;
+      this.spawn(
+        Math.random() < 0.7 ? EMBER : ASH,
+        l.cx + (Math.random() - 0.5) * l.w * (0.35 + 0.4 * down),
+        l.h * (0.16 + 0.5 * Math.min(1, down + Math.random() * 0.35)),
+        (Math.random() - 0.5) * l.w * 0.12,
+        -l.w * (0.1 + Math.random() * 0.3),
+        t,
+        900 + Math.random() * 900,
+        1.2 + Math.random() * 2,
+        -0.05,
+        Math.random() < 0.5 ? "255,190,96" : "255,226,150",
+      );
+    }
+  }
+
   /** Deathblow missed: the guardian recovers with a roar of red. */
   deathblowFailed(now: number, l: Layout): void {
     const t = this.v(now);
@@ -698,12 +727,13 @@ export class Scene {
         if (this.artDebug.eyes) drawCrosshairs(ctx, this.eyeBuf, eyes.length);
       }
     } else {
-      ctx.globalAlpha = 0.25 + 0.75 * s.presence;
+      ctx.globalAlpha = this.falling ? s.presence : 0.25 + 0.75 * s.presence;
       drawSilhouette(ctx, this.boss.look.kind, l, c.headY);
       ctx.globalAlpha = 1;
       drawEyes(ctx, eyeRgb, w, c.silEyes, c.silEyes.length, s.presence, menace, drift, 1, 1);
     }
 
+    this.shedEmbers(raw, now, l);
     this.drawFog(ctx, l, drift, FRONT_FOG, 1);
     if (!this.reducedMotion) drawEmbers(ctx, l, drift, this.arena.emberLevel(raw));
     this.arena.drawFront(ctx, geo, raw, this.anchor);
@@ -720,7 +750,10 @@ export class Scene {
       ctx.globalAlpha = 1;
     }
     if (s.trailFrom !== null && !this.reducedMotion && !frozen) drawTrail(ctx, l, s.trailFrom, angle);
+    // The gauntlet that held it is gone, so the sword goes last.
+    if (this.falling) ctx.globalAlpha = Math.min(1, s.presence * 2.5);
     drawBlade(ctx, l, c.steel, angle, (now - this.glintAt) / GLINT_MS);
+    ctx.globalAlpha = 1;
     this.lastAngle = angle;
 
     if (now < this.bladeSparkUntil && !this.reducedMotion) {

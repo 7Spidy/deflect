@@ -68,6 +68,8 @@ function stakesFor(finale: boolean, roundsLeft: number, meter: StaggerState): st
   return meter.brokeAt === null ? "It keeps its feet." : null;
 }
 
+const fallsVerb = (boss: Boss) => (boss.name.endsWith("Twins") ? "fall" : "falls");
+
 /** Shown while the guardian turns into its second phase. */
 interface PhaseCard {
   id: number;
@@ -126,6 +128,8 @@ export default function Encounter(props: EncounterProps) {
   const [stagger, setStagger] = useState<StaggerState>(() => staggerTrack(props.initialResults, shapeFor(props.seed)));
   const [deathblow, setDeathblow] = useState<DeathblowResult | null>(props.initialDeathblow);
   const [staggered, setStaggered] = useState(false);
+  /** The Deathblow ended the fight: the guardian goes down. */
+  const [fallen, setFallen] = useState(false);
   const shape = shapeFor(props.seed);
   const day = useMemo(() => planDay(props.seed, props.boss), [props.seed, props.boss]);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -271,6 +275,7 @@ export default function Encounter(props: EncounterProps) {
                 : `${ms} ms ${(result.offset ?? 0) < 0 ? "early" : "late"}`) + (result.slipped ? ", one slip" : ""),
           tone: result.landed ? "text-gold-bright" : "text-blood",
         });
+        if (result.landed && fight.finale) later(() => setFallen(true), 1100);
         propsRef.current.onDeathblow(result);
       },
       onComplete: () => propsRef.current.onComplete([...collected], blow),
@@ -377,7 +382,9 @@ export default function Encounter(props: EncounterProps) {
   const { boss, mode } = props;
 
   // One region that is always there: readers skip a live region born with its words.
-  const spoken = staggered
+  const spoken = fallen
+    ? `${boss.name} ${fallsVerb(boss)}.`
+    : staggered
     ? `Staggered. Strike on the ${deathblowBeat()}.`
     : held
       ? "The fight waits. Tap when you are ready."
@@ -461,6 +468,15 @@ export default function Encounter(props: EncounterProps) {
             <p className="fade-in font-display text-3xl font-bold tracking-[0.2em] text-blood uppercase">Staggered</p>
             <p className="fade-in mt-1 text-xl text-bone italic">Strike on the {deathblowBeat()}.</p>
           </div>
+        )}
+
+        {fallen && (
+          <p
+            className="fade-in pointer-events-none absolute inset-x-0 top-[40%] px-6 text-center font-display text-3xl leading-snug font-bold tracking-[0.1em] text-balance text-gold-bright uppercase [text-shadow:0_1px_12px_rgba(0,0,0,0.95)]"
+            aria-hidden="true"
+          >
+            {boss.name} {fallsVerb(boss)}
+          </p>
         )}
 
         {phaseCard && (

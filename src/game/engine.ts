@@ -37,6 +37,10 @@ import {
 
 /** From the last blow to the first beat of the Deathblow that ends the fight. */
 const FINALE_BREATH_MS = 1700;
+/** A Deathblow that ends the fight fells the guardian: it stands a moment, then goes to embers. */
+const FALL_DELAY_MS = 520;
+const FALL_MS = 1500;
+const FALL_OUTRO_MS = 3200;
 
 export interface EngineOptions {
   canvas: HTMLCanvasElement;
@@ -171,6 +175,9 @@ export class Engine {
   private dbSlipAt: number | null = null;
   /** The slip is gone for good: holding the fight does not bring it back. */
   private slipSpent: boolean;
+
+  /** When the guardian fell, or null while it stands. */
+  private fellAt: number | null = null;
 
   private strike: Strike | null = null;
   private t0 = 0;
@@ -617,7 +624,7 @@ export class Engine {
     if (result.landed) {
       this.scene.deathblowLanded(now, this.layout);
       this.scene.kick("deathblow", now);
-      this.o.audio.deathblow(true);
+      this.o.audio.deathblow(true, this.index >= this.shape.total);
       this.vibrate([30, 40, 80]);
     } else {
       this.scene.deathblowFailed(now, this.layout);
@@ -629,12 +636,25 @@ export class Engine {
     if (this.index >= this.shape.total) {
       this.mode = "outro";
       this.nextAt = now + OUTRO_MS + 600;
+      if (result.landed) {
+        this.fellAt = now + FALL_DELAY_MS;
+        this.nextAt = now + FALL_OUTRO_MS;
+        this.scene.fall(this.fellAt, FALL_MS);
+        // The sword goes with the hand that held it.
+        this.anim.segs.push({ to: rad(174), dur: 900, ease: (t) => t * t });
+      }
     } else {
       this.mode = "gap";
       // A longer beat after the climax, then the fight goes on.
       this.nextAt = now + GAP_MS + 900;
     }
     if (this.paused) this.nextAt = Number.POSITIVE_INFINITY;
+  }
+
+  private presence(now: number): number {
+    const here = Math.min(1, (now - this.startedAt) / (INTRO_MS * 0.8));
+    if (this.fellAt === null || now <= this.fellAt) return here;
+    return here * Math.max(0, 1 - (now - this.fellAt) / FALL_MS);
   }
 
   private vibrate(pattern: number | number[]): void {
@@ -770,7 +790,7 @@ export class Engine {
       now,
       angle: this.angle,
       trailFrom,
-      presence: Math.min(1, (now - this.startedAt) / (INTRO_MS * 0.8)),
+      presence: this.presence(now),
       menace: inStrike ? 1 : 0.3,
       stalled: this.stalled && inStrike,
       deathblow:
