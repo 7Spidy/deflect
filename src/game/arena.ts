@@ -12,7 +12,7 @@ import { seededRng } from "./prng";
  * NO TELL (same rule as living.ts). Everything here is a function of the
  * wall clock, the seed, and the time a round resolved. A beat starts when a
  * round ends and is over before the next strike can begin (the round break is
- * at least GAP_MS + ROUND_BREAK_MS = 2.7 s, a beat is 2.4 s; the phase shift
+ * at least gapMs + breakMs = 2.7 s (shape.ts), a beat is 2.4 s; the phase shift
  * gets PHASE_SHIFT_MS more). Nothing here imports generator.ts.
  */
 

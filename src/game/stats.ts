@@ -1,4 +1,4 @@
-import { dayNumber } from "./daily";
+import { bossForDate, dayNumber } from "./daily";
 import {
   GRADES,
   gradeFor,
@@ -21,6 +21,12 @@ export interface Stats {
   signedOffsetSum: number;
   /** Deathblows landed, lifetime. */
   deathblows: number;
+  /** Best daily score, or null before the first one counted (older saves have none). */
+  bestScore: number | null;
+  /** The last run beat a best that was already on record. */
+  freshBest: boolean;
+  /** By guardian id: the last score against it, and the one before that. */
+  foes: Record<string, { last: number; before: number | null }>;
 }
 
 export function emptyStats(): Stats {
@@ -34,22 +40,30 @@ export function emptyStats(): Stats {
     absOffsetSum: 0,
     signedOffsetSum: 0,
     deathblows: 0,
+    bestScore: null,
+    freshBest: false,
+    foes: {},
   };
 }
 
-/** Fold one completed daily run into the stats. Idempotent per date. */
+/**
+ * Fold one completed daily run into the stats. Idempotent per date. The day
+ * before the last one counted changes nothing either: a flight west lands on it
+ * again, and it must neither count twice nor break the streak. Any further back
+ * and the last date came from a clock that was set wrong, so start afresh.
+ */
 export function applyRun(
   stats: Stats,
   date: string,
   results: readonly StrikeResult[],
   deathblowLanded = false,
 ): Stats {
-  if (stats.lastCompleted === date) return stats;
-  const consecutive =
-    stats.lastCompleted !== null &&
-    dayNumber(date) - dayNumber(stats.lastCompleted) === 1;
-  const currentStreak = consecutive ? stats.currentStreak + 1 : 1;
-  const grade = gradeFor(runScore(results));
+  const gap = stats.lastCompleted === null ? null : dayNumber(date) - dayNumber(stats.lastCompleted);
+  if (gap === 0 || gap === -1) return stats;
+  const currentStreak = gap === 1 ? stats.currentStreak + 1 : 1;
+  const score = runScore(results);
+  const grade = gradeFor(score);
+  const foe = bossForDate(date).id;
   const taps = results.filter(isCountedTap);
   return {
     played: stats.played + 1,
@@ -61,6 +75,9 @@ export function applyRun(
     absOffsetSum: stats.absOffsetSum + taps.reduce((s, r) => s + Math.abs(r.offset), 0),
     signedOffsetSum: stats.signedOffsetSum + taps.reduce((s, r) => s + r.offset, 0),
     deathblows: (stats.deathblows ?? 0) + (deathblowLanded ? 1 : 0),
+    bestScore: Math.max(stats.bestScore ?? 0, score),
+    freshBest: stats.bestScore !== null && score > stats.bestScore,
+    foes: { ...stats.foes, [foe]: { last: score, before: stats.foes?.[foe]?.last ?? null } },
   };
 }
 
@@ -68,5 +85,6 @@ export function applyRun(
 export function liveStreak(stats: Stats, today: string): number {
   if (!stats.lastCompleted) return 0;
   const gap = dayNumber(today) - dayNumber(stats.lastCompleted);
-  return gap === 0 || gap === 1 ? stats.currentStreak : 0;
+  // -1 is a flight west: the last run was "tomorrow", and still counts.
+  return gap >= -1 && gap <= 1 ? stats.currentStreak : 0;
 }

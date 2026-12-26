@@ -5,17 +5,17 @@ import {
   FEINT_LEAD_MS,
   FEINT_MIN_HOLD_MS,
   FEINT_TAIL_MS,
+  FREE_VOIDS,
   RAISE_MS,
-  roundOf,
   ROUNDS_PER_RUN,
   STALL_AT_FRACTION,
   STALL_DURATION_MS,
-  STRIKES_PER_ROUND,
-  STRIKES_PER_RUN,
   WARMUP_ROUNDS,
 } from "./config";
-import { MOVES, planDay, roundRanges, shapeAt, spread, tellSlot, type DayPlan } from "./moves";
+import { moveFor, planDay, roundRanges, shapeAt, spread, tellSlot, type DayPlan } from "./moves";
 import { seededRng } from "./prng";
+import { HANG_JITTER_MS, STALL_LEAD_FRACTION, STALL_TAIL_MS } from "./rules";
+import { roundOf, shapeFor } from "./shape";
 
 export interface Feint {
   /** Start of the twitch, in ms after the hold begins. */
@@ -47,18 +47,18 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
  * Which strikes of the run carry a feint or a stall. Decided per round, so
  * deception is spread across the whole run (a run-wide cap would be spent in
  * the first few strikes). Depends on (seed, boss) only, never on attempts.
- * Accepted minor leak: a voided strike keeps its deception kind but gets new
- * timing. At most one deceptive strike per round (MAX_DECEPTIVE_PER_ROUND),
+ * A strike taken back may come again without its lie (see generateEncounter). At most one deceptive strike per round (MAX_DECEPTIVE_PER_ROUND),
  * none in warm-up rounds. Odds come from roundRanges (omen and phase), and a
  * move with a tell puts its deception in the same slot every time, so a Lull
  * always hangs on its last blow.
  */
 export function planDeception(seed: string, boss: Boss, day: DayPlan = planDay(seed, boss)): Deception[] {
-  const plan: Deception[] = new Array<Deception>(STRIKES_PER_RUN).fill(null);
+  const { perRound, total } = shapeFor(seed);
+  const plan: Deception[] = new Array<Deception>(total).fill(null);
   for (let r = WARMUP_ROUNDS; r < ROUNDS_PER_RUN; r++) {
     const rng = seededRng(`${seed}|${boss.id}|plan|${r}`);
     const ranges = roundRanges(boss, day, r);
-    const move = MOVES[day.moves[r]];
+    const move = moveFor(day.moves[r], perRound);
     const feintHit = rng() < ranges.feintChance;
     const stallHit = rng() < ranges.stallChance;
     const slotRoll = rng();
@@ -73,8 +73,8 @@ export function planDeception(seed: string, boss: Boss, day: DayPlan = planDay(s
       kind = stallHit ? "stall" : null;
     }
     if (kind) {
-      const slot = tellSlot(move, STRIKES_PER_ROUND) ?? Math.floor(slotRoll * STRIKES_PER_ROUND);
-      plan[r * STRIKES_PER_ROUND + slot] = kind;
+      const slot = tellSlot(move, perRound) ?? Math.floor(slotRoll * perRound);
+      plan[r * perRound + slot] = kind;
     }
   }
   return plan;
@@ -104,10 +104,12 @@ export function generateStrike(
   const atRoll = rng();
   const durRoll = rng();
 
-  const round = roundOf(index);
-  const k = index - round * STRIKES_PER_ROUND;
+  const shape = shapeFor(seed);
+  const { perRound } = shape;
+  const round = roundOf(index, shape);
+  const k = index - round * perRound;
   const ranges = roundRanges(boss, day, round);
-  const move = MOVES[day.moves[round]];
+  const move = moveFor(day.moves[round], perRound);
   const jitter = move.jitter * day.omen.jitterScale;
   const [holdMin, holdMax] = ranges.hold;
   const [swingMin, swingMax] = ranges.swing;
@@ -116,10 +118,12 @@ export function generateStrike(
   // A feint needs room inside the hold, so feint strikes map the move's shape
   // onto the upper part of the hold range. Still always within [holdMin, holdMax].
   const lo = hasFeint ? Math.max(holdMin, FEINT_MIN_HOLD_MS) : holdMin;
-  const holdU = spread(shapeAt(move.hold, k, STRIKES_PER_ROUND), jitter, holdRoll);
-  const swingU = spread(shapeAt(move.swing, k, STRIKES_PER_ROUND), jitter, swingRoll);
+  const holdU = spread(shapeAt(move.hold, k, perRound), jitter, holdRoll);
+  const swingU = spread(shapeAt(move.swing, k, perRound), jitter, swingRoll);
   const holdMs = Math.round(lerp(lo, holdMax, holdU));
-  const swingMs = Math.round(lerp(swingMin, swingMax, swingU));
+  const rolled = Math.round(lerp(swingMin, swingMax, swingU));
+  // A blow that hangs takes the travel it needs on both sides of the hang.
+  const swingMs = kind === "stall" && day.fair ? Math.max(rolled, Math.ceil(STALL_TAIL_MS / (1 - STALL_LEAD_FRACTION))) : rolled;
 
   const feint: Feint | null = hasFeint
     ? {
@@ -134,13 +138,14 @@ export function generateStrike(
       }
     : null;
 
-  const stall: Stall | null =
-    kind === "stall"
-      ? {
-          atMs: Math.round(lerp(STALL_AT_FRACTION[0], STALL_AT_FRACTION[1], atRoll) * swingMs),
-          durMs: Math.round(lerp(STALL_DURATION_MS[0], STALL_DURATION_MS[1], durRoll)),
-        }
-      : null;
+  let stall: Stall | null = null;
+  if (kind === "stall") {
+    let atMs = Math.round(lerp(STALL_AT_FRACTION[0], STALL_AT_FRACTION[1], atRoll) * swingMs);
+    let durMs = Math.round(lerp(STALL_DURATION_MS[0], STALL_DURATION_MS[1], durRoll));
+    if (day.fair) atMs = Math.min(atMs, swingMs - STALL_TAIL_MS);
+    if (day.hangMs !== null) durMs = day.hangMs + Math.round((durRoll - 0.5) * 2 * HANG_JITTER_MS);
+    stall = { atMs, durMs };
+  }
 
   return { index, attempt, holdMs, swingMs, feint, stall };
 }
@@ -157,8 +162,14 @@ export function generateEncounter(
 ): Strike[] {
   const plan = planDeception(seed, boss, day);
   const strikes: Strike[] = [];
-  for (let i = 0; i < STRIKES_PER_RUN; i++) {
-    strikes.push(generateStrike(seed, boss, i, attempts[i] ?? 0, plan[i], day));
+  let taken = 0;
+  for (let i = 0; i < shapeFor(seed).total; i++) {
+    const attempt = attempts[i] ?? 0;
+    taken += attempt;
+    // Having watched it lie once must not tell you that it will lie again. But a
+    // fight stepped out of again and again, by whatever door, sheds no more lies.
+    const honest = day.fair && taken <= FREE_VOIDS && attempt > 0 && plan[i] !== null && seededRng(`${seed}|${boss.id}|again|${i}|${attempt}`)() < 0.5;
+    strikes.push(generateStrike(seed, boss, i, attempt, honest ? null : plan[i], day));
   }
   return strikes;
 }

@@ -8,23 +8,18 @@ import {
   FEINT_TAIL_MS,
   GAME_NAME,
   HAS_PHASE_TWO,
-  isRoundEnd,
   LAUNCH_DATE,
   MAX_DECEPTIVE_PER_ROUND,
   PHASE_SHIFT_MS,
   PHASE_TWO_ROUND,
   RAISE_MS,
-  ROUND_BREAK_MS,
-  roundOf,
   ROUNDS_PER_RUN,
   STALL_AT_FRACTION,
   STALL_DURATION_MS,
-  STRIKES_PER_ROUND,
-  STRIKES_PER_RUN,
   TARGET_RUN_MS,
   WARMUP_ROUNDS,
 } from "../config";
-import { bannerLine, howToStrikes, numberWord, tagline } from "../copy";
+import { bannerLine, numberWord, rulesInBrief, tagline } from "../copy";
 import {
   bossForDate,
   dailySeed,
@@ -71,7 +66,7 @@ import {
   shapeAt,
   type MoveId,
 } from "../moves";
-import { breakAfter, PACING_FLOOR_MS, simulateRunMs } from "../pacing";
+import { breakAfter, simulateRunMs } from "../pacing";
 import { hashString, mulberry32 } from "../prng";
 import {
   bestWorst,
@@ -86,6 +81,7 @@ import {
   tierCounts,
   tierLine,
 } from "../scoring";
+import { FIRST_SHAPE, isRoundEnd, roundOf } from "../shape";
 import { buildShareText, DEATHBLOW_LANDED, DEATHBLOW_MISSED, roundScores, SHARE_ROW } from "../share";
 import {
   copyText,
@@ -118,6 +114,11 @@ import {
 } from "../stagger";
 import { applyRun, emptyStats, liveStreak } from "../stats";
 import { emptyDaily, loadDaily, pruneDaily } from "../storage";
+
+/** Undated seeds and the 2026 dates here play the first fights. */
+const SHAPE = FIRST_SHAPE;
+const STRIKES_PER_ROUND = SHAPE.perRound;
+const STRIKES_PER_RUN = SHAPE.total;
 
 const seeds = (n: number) => Array.from({ length: n }, (_, i) => `seed-${i}`);
 
@@ -161,20 +162,20 @@ describe("prng", () => {
 describe("run structure", () => {
   it("derives the strike count and round helpers from two constants", () => {
     expect(STRIKES_PER_RUN).toBe(ROUNDS_PER_RUN * STRIKES_PER_ROUND);
-    expect(roundOf(0)).toBe(0);
-    expect(roundOf(STRIKES_PER_ROUND - 1)).toBe(0);
-    expect(roundOf(STRIKES_PER_ROUND)).toBe(1);
-    expect(roundOf(STRIKES_PER_RUN - 1)).toBe(ROUNDS_PER_RUN - 1);
-    expect(isRoundEnd(STRIKES_PER_ROUND - 1)).toBe(true);
-    expect(isRoundEnd(0)).toBe(Number(STRIKES_PER_ROUND) === 1);
-    expect(isRoundEnd(STRIKES_PER_RUN - 1)).toBe(true);
+    expect(roundOf(0, SHAPE)).toBe(0);
+    expect(roundOf(STRIKES_PER_ROUND - 1, SHAPE)).toBe(0);
+    expect(roundOf(STRIKES_PER_ROUND, SHAPE)).toBe(1);
+    expect(roundOf(STRIKES_PER_RUN - 1, SHAPE)).toBe(ROUNDS_PER_RUN - 1);
+    expect(isRoundEnd(STRIKES_PER_ROUND - 1, SHAPE)).toBe(true);
+    expect(isRoundEnd(0, SHAPE)).toBe(Number(STRIKES_PER_ROUND) === 1);
+    expect(isRoundEnd(STRIKES_PER_RUN - 1, SHAPE)).toBe(true);
   });
 
   it("derives player-facing copy from config", () => {
     expect(tagline()).toContain(numberWord(ROUNDS_PER_RUN).replace(/^./, (c) => c.toUpperCase()));
-    expect(howToStrikes()).toContain(numberWord(STRIKES_PER_ROUND));
+    expect(rulesInBrief(SHAPE)[0]).toContain(numberWord(STRIKES_PER_ROUND));
     expect(bannerLine()).toContain(numberWord(ROUNDS_PER_RUN).toUpperCase());
-    expect(`${tagline()}${howToStrikes()}`).not.toMatch(/\d/);
+    expect(`${tagline()}${rulesInBrief(SHAPE)[0]}`).not.toMatch(/\d/);
   });
 });
 
@@ -209,7 +210,7 @@ describe("strike generator", () => {
         const strikes = generateEncounter(seed, boss);
         expect(strikes).toHaveLength(STRIKES_PER_RUN);
         for (const s of strikes) {
-          const r = roundRanges(boss, day, roundOf(s.index));
+          const r = roundRanges(boss, day, roundOf(s.index, SHAPE));
           expect(s.holdMs).toBeGreaterThanOrEqual(r.hold[0]);
           expect(s.holdMs).toBeLessThanOrEqual(r.hold[1]);
           expect(s.swingMs).toBeGreaterThanOrEqual(r.swing[0]);
@@ -553,32 +554,30 @@ describe("daily variety", () => {
 });
 
 describe("pacing", () => {
-  it("guarantees the floor by construction", () => {
-    expect(PACING_FLOOR_MS).toBeGreaterThanOrEqual(TARGET_RUN_MS);
-  });
-
   it("gives the phase shift its extra beat, and only there", () => {
-    const ends = Array.from({ length: STRIKES_PER_RUN }, (_, i) => i).filter((i) => breakAfter(i) > 0);
+    const ends = Array.from({ length: STRIKES_PER_RUN }, (_, i) => i).filter((i) => breakAfter(i, SHAPE) > 0);
     expect(ends).toHaveLength(ROUNDS_PER_RUN - 1);
     for (const i of ends) {
-      const shift = roundOf(i) + 1 === PHASE_TWO_ROUND;
-      expect(breakAfter(i)).toBe(ROUND_BREAK_MS + (shift ? PHASE_SHIFT_MS : 0));
+      const shift = roundOf(i, SHAPE) + 1 === PHASE_TWO_ROUND;
+      expect(breakAfter(i, SHAPE)).toBe(SHAPE.breakMs + (shift ? PHASE_SHIFT_MS : 0));
     }
-    expect(breakAfter(STRIKES_PER_RUN - 1)).toBe(0);
+    expect(breakAfter(STRIKES_PER_RUN - 1, SHAPE)).toBe(0);
   });
 
-  it("every boss runs at least the target and not absurdly long", () => {
+  it.each([
+    ["the first fights", "seed", 170_000],
+    ["the full fight", "practice:seed", 190_000],
+  ])("every boss runs at least the target and not absurdly long: %s", (_, prefix, most) => {
     for (const boss of BOSSES) {
       let min = Infinity;
       let max = 0;
       for (const seed of seeds(200)) {
-        const ms = simulateRunMs(seed, boss);
+        const ms = simulateRunMs(`${prefix}|${seed}`, boss);
         min = Math.min(min, ms);
         max = Math.max(max, ms);
         expect(ms).toBeGreaterThanOrEqual(TARGET_RUN_MS);
-        expect(ms).toBeLessThanOrEqual(170_000);
+        expect(ms).toBeLessThanOrEqual(most);
       }
-      expect(min).toBeGreaterThanOrEqual(PACING_FLOOR_MS);
       expect(max).toBeGreaterThanOrEqual(min);
     }
   });
@@ -664,11 +663,11 @@ describe("scoring", () => {
 describe("share text", () => {
   it("matches the share format with no em dashes", () => {
     const results = [-10, -70, 20, -200, -80].map(makeResult);
-    const text = buildShareText(12, results, "https://example.com");
+    const text = buildShareText(12, results, STRIKES_PER_ROUND, "https://example.com");
     const lines = text.split("\n");
     expect(lines).toHaveLength(4);
     expect(lines[0]).toMatch(/^Dflect Everywhere #12 · [SABCDF] \(\d+\)$/);
-    expect(buildShareText(12, results, "https://example.com", "Blood Moon").split("\n")[0]).toMatch(
+    expect(buildShareText(12, results, STRIKES_PER_ROUND, "https://example.com", "Blood Moon").split("\n")[0]).toMatch(
       /^Dflect Everywhere #12 · [SABCDF] \(\d+\) · Blood Moon$/,
     );
     expect(GAME_NAME).toBe("Dflect Everywhere");
@@ -682,23 +681,23 @@ describe("share text", () => {
   it("compresses 30 results to one emoji per round: a single row of 10", () => {
     const offsets = [-10, -70, 20, -200, -80, 5, -45, 90, 0, -33];
     const results = Array.from({ length: 30 }, (_, i) => makeResult(offsets[i % 10]));
-    const lines = buildShareText(7, results, "https://example.com").split("\n");
+    const lines = buildShareText(7, results, STRIKES_PER_ROUND, "https://example.com").split("\n");
     expect(SHARE_ROW).toBe(10);
     expect(lines).toHaveLength(4);
     expect([...lines[1]]).toHaveLength(ROUNDS_PER_RUN);
     // Chronological, each the round's average under the strike cut-offs.
-    expect(lines[1]).toBe(roundScores(results).map(strikeEmoji).join(""));
-    expect(roundScores(results)[0]).toBe(runScore(results.slice(0, STRIKES_PER_ROUND)));
+    expect(lines[1]).toBe(roundScores(results, STRIKES_PER_ROUND).map(strikeEmoji).join(""));
+    expect(roundScores(results, STRIKES_PER_ROUND)[0]).toBe(runScore(results.slice(0, STRIKES_PER_ROUND)));
     expect(lines.join("\n")).not.toMatch(/[–—]/);
   });
 
   it("marks the Deathblow at the end of the row, and only when it was played", () => {
     const results = Array.from({ length: 30 }, () => makeResult(0));
-    const landed = buildShareText(7, results, "u", undefined, { offset: 12, landed: true }).split("\n");
-    const missed = buildShareText(7, results, "u", undefined, { offset: 140, landed: false }).split("\n");
+    const landed = buildShareText(7, results, STRIKES_PER_ROUND, "u", undefined, { offset: 12, landed: true }).split("\n");
+    const missed = buildShareText(7, results, STRIKES_PER_ROUND, "u", undefined, { offset: 140, landed: false }).split("\n");
     expect(landed[1].endsWith(` ${DEATHBLOW_LANDED}`)).toBe(true);
     expect(missed[1].endsWith(` ${DEATHBLOW_MISSED}`)).toBe(true);
-    expect(buildShareText(7, results, "u").split("\n")[1]).toBe("🟡".repeat(ROUNDS_PER_RUN));
+    expect(buildShareText(7, results, STRIKES_PER_ROUND, "u").split("\n")[1]).toBe("🟡".repeat(ROUNDS_PER_RUN));
   });
 });
 
@@ -856,34 +855,34 @@ describe("stagger and deathblow", () => {
     Array.from({ length: n }, () => ({ offset: 0, score }));
 
   it("gains by tier with the fight's cut-offs", () => {
-    expect(staggerGain(100)).toBe(STAGGER_GAIN.true);
-    expect(staggerGain(80)).toBe(STAGGER_GAIN.clean);
-    expect(staggerGain(50)).toBe(STAGGER_GAIN.glancing);
-    expect(staggerGain(10)).toBe(STAGGER_GAIN.grazed);
-    expect(staggerGain(0)).toBe(STAGGER_GAIN.miss);
+    expect(staggerGain(100, SHAPE)).toBe(STAGGER_GAIN.true);
+    expect(staggerGain(80, SHAPE)).toBe(STAGGER_GAIN.clean);
+    expect(staggerGain(50, SHAPE)).toBe(STAGGER_GAIN.glancing);
+    expect(staggerGain(10, SHAPE)).toBe(STAGGER_GAIN.grazed);
+    expect(staggerGain(0, SHAPE)).toBe(STAGGER_GAIN.miss);
   });
 
   it("all True breaks it in round four; all Clean in round six; Glancing never does", () => {
-    expect(staggerTrack(run(100)).brokeAt).toBe(10);
-    expect(staggerTrack(run(80)).brokeAt).toBe(17);
-    expect(staggerTrack(run(50)).brokeAt).toBeNull();
-    expect(staggerTrack(run(0)).value).toBe(0);
+    expect(staggerTrack(run(100), SHAPE).brokeAt).toBe(10);
+    expect(staggerTrack(run(80), SHAPE).brokeAt).toBe(17);
+    expect(staggerTrack(run(50), SHAPE).brokeAt).toBeNull();
+    expect(staggerTrack(run(0), SHAPE).value).toBe(0);
   });
 
   it("the guardian catches its breath after each round, never below zero", () => {
     let st = emptyStagger();
-    for (let i = 0; i < STRIKES_PER_ROUND; i++) st = staggerStep(st, i, 80);
+    for (let i = 0; i < STRIKES_PER_ROUND; i++) st = staggerStep(st, i, 80, SHAPE);
     expect(st.value).toBe(STAGGER_GAIN.clean * STRIKES_PER_ROUND - STAGGER_ROUND_RECOVERY);
-    st = staggerStep(emptyStagger(), STRIKES_PER_ROUND - 1, 0);
+    st = staggerStep(emptyStagger(), STRIKES_PER_ROUND - 1, 0, SHAPE);
     expect(st.value).toBe(0);
   });
 
   it("stays broken and full once broken", () => {
     const results = [...run(100, 11), ...run(0, 19)];
-    const st = staggerTrack(results);
+    const st = staggerTrack(results, SHAPE);
     expect(st.brokeAt).toBe(10);
     expect(st.value).toBe(STAGGER_MAX);
-    expect(staggerPeak(results)).toBe(STAGGER_MAX);
+    expect(staggerPeak(results, SHAPE)).toBe(STAGGER_MAX);
   });
 
   it("the incremental step and the full replay always agree (resume safety)", () => {
@@ -892,8 +891,8 @@ describe("stagger and deathblow", () => {
       const results = Array.from({ length: STRIKES_PER_RUN }, () => ({ offset: 0, score: Math.round(rng() * 100) }));
       let st = emptyStagger();
       results.forEach((r, i) => {
-        st = staggerStep(st, i, r.score);
-        expect(st).toEqual(staggerTrack(results.slice(0, i + 1)));
+        st = staggerStep(st, i, r.score, SHAPE);
+        expect(st).toEqual(staggerTrack(results.slice(0, i + 1), SHAPE));
       });
     }
   });
@@ -950,11 +949,11 @@ describe("stagger and deathblow", () => {
 
   it("a run is not finished while a Deathblow is owed", () => {
     const broke = run(100);
-    expect(deathblowPending(broke, null)).toBe(true);
-    expect(runFinished(broke, null)).toBe(false);
-    expect(runFinished(broke, { offset: 3, landed: true })).toBe(true);
-    expect(runFinished(run(50), null)).toBe(true);
-    expect(runFinished(run(100, 12), null)).toBe(false);
+    expect(deathblowPending(broke, null, SHAPE)).toBe(true);
+    expect(runFinished(broke, null, SHAPE)).toBe(false);
+    expect(runFinished(broke, { offset: 3, landed: true }, SHAPE)).toBe(true);
+    expect(runFinished(run(50), null, SHAPE)).toBe(true);
+    expect(runFinished(run(100, 12), null, SHAPE)).toBe(false);
   });
 
   it("living kicks for stagger and deathblow stay bounded and settle", () => {
@@ -1245,11 +1244,12 @@ describe("living portrait (pure parts)", () => {
       q.observe(16, now);
     }
     expect(q.level).toBe(0);
-    // Slow frames: steps down, one level at a time, never up, bottoms out.
+    // Slow frames that each step eases: down one level at a time, never up, bottoms out.
     const seen = new Set<number>();
     for (let i = 0; i < 2000; i++) {
-      now += 28;
-      q.observe(28, now);
+      const dt = 34 - q.level * 4;
+      now += dt;
+      q.observe(dt, now);
       expect(q.level).toBeGreaterThanOrEqual(level);
       expect(q.level - level).toBeLessThanOrEqual(1);
       level = q.level;
@@ -1264,6 +1264,18 @@ describe("living portrait (pure parts)", () => {
       q.observe(8, now);
     }
     expect(q.level).toBe(3);
+  });
+
+  it("gives the whole picture back when drawing less bought nothing", () => {
+    // A phone saving power shows 30 frames a second however little is drawn.
+    const q = new AdaptiveQuality();
+    const seen = new Set<number>();
+    for (let now = 0; now < 40_000; now += 100 / 3) {
+      q.observe(100 / 3, now);
+      seen.add(q.level);
+    }
+    expect(seen.has(3)).toBe(true);
+    expect(q.level).toBe(0);
   });
 
   it("adaptive quality ignores a hitch or a hidden tab", () => {

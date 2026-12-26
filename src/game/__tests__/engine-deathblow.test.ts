@@ -18,9 +18,9 @@ vi.mock("../scene", () => ({
   },
 }));
 
+import { FIRST_SHAPE } from "../shape";
 import { Engine } from "../engine";
 import { BOSSES } from "../bosses";
-import { STRIKES_PER_RUN } from "../config";
 import {
   DEATHBLOW_BEAT_MS,
   DEATHBLOW_LATE_MS,
@@ -86,7 +86,7 @@ function setup() {
     canvas: canvas as unknown as HTMLCanvasElement,
     boss: BOSSES[0],
     seed: "t",
-    startIndex: STRIKES_PER_RUN,
+    startIndex: FIRST_SHAPE.total,
     attempts: [],
     stagger: { value: 100, brokeAt: 5 },
     deathblow: null,
@@ -221,7 +221,7 @@ describe("engine deathblow (headless)", () => {
     expect(result).toMatchObject({ landed: true });
     expect(result!.slipped).toBeFalsy();
   });
-  it("pause during retry restarts the whole deathblow with slip unused", () => {
+  it("a hold during the retry starts the beats again, with the slip still spent", () => {
     run(M1 + DEATHBLOW_WINDOW_MS + 40);
     expect(slips).toBe(1);
     engine.pause("hidden");
@@ -232,7 +232,6 @@ describe("engine deathblow (headless)", () => {
     run(M1 + 0); // relative to the new start
     tapAt(M1 - 30);
     run(M1 + 60);
-    expect(result).toMatchObject({ landed: true });
-    expect(result!.slipped).toBeFalsy();
+    expect(result).toMatchObject({ landed: true, slipped: true });
   });
 });

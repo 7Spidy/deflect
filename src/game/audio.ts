@@ -1,8 +1,10 @@
 import type { InterludeKind } from "./bosses";
 
 import { BEAT_LAND as BEAT_AT, PHASE_PEAK as PHASE_AT } from "./arena";
-import { STRIKES_PER_ROUND } from "./config";
 import { motifNotes, type Move } from "./moves";
+
+/** A pentatonic climb, in semitones, for Trues in a row. */
+const TRUE_STEPS = [0, 2, 4, 7, 9, 12] as const;
 
 /** Root note of each guardian's motif (Hz). Low and different per guardian. */
 const MOTIF_ROOT: Record<InterludeKind, number> = {
@@ -23,9 +25,13 @@ const MOTIF_ROOT: Record<InterludeKind, number> = {
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  /** Everything scheduled ahead goes through here, so it can be cut off. */
+  private cues: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private drone: { gain: GainNode; filter: BiquadFilterNode; stop: () => void } | null = null;
   private muted: boolean;
+  private latency = 0;
+  private latencyAt = -1e9;
 
   constructor(muted = false) {
     this.muted = muted;
@@ -48,16 +54,56 @@ export class GameAudio {
         this.ctx = new Ctor();
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : 0.7;
-        this.master.connect(this.ctx.destination);
+        // Several loud things land together on a hit. Without a limiter they clip.
+        const limiter = this.ctx.createDynamicsCompressor();
+        limiter.threshold.value = -10;
+        limiter.knee.value = 8;
+        limiter.ratio.value = 12;
+        limiter.attack.value = 0.002;
+        limiter.release.value = 0.16;
+        this.master.connect(limiter).connect(this.ctx.destination);
+        this.cues = this.ctx.createGain();
+        this.cues.connect(this.master);
         const len = this.ctx.sampleRate;
         this.noise = this.ctx.createBuffer(1, len, len);
         const data = this.noise.getChannelData(0);
         for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
       }
-      if (this.ctx.state === "suspended") void this.ctx.resume();
+      // "suspended" after a hidden tab, "interrupted" on iOS after a phone call.
+      if (this.ctx.state !== "running") void this.ctx.resume().catch(() => undefined);
     } catch {
       this.ctx = null;
     }
+  }
+
+  /** Cut off every beat, motif and toll that has been scheduled but not heard. */
+  hush(): void {
+    const { ctx, master, cues } = this;
+    if (!ctx || !master || !cues) return;
+    cues.disconnect();
+    this.cues = ctx.createGain();
+    this.cues.connect(master);
+  }
+
+  /** The page went away: go quiet instead of droning on in the background. */
+  suspend(): void {
+    if (this.ctx?.state === "running") void this.ctx.suspend().catch(() => undefined);
+  }
+
+  /**
+   * How late sound leaves the speaker, in ms. A few on a phone, 150 or more over
+   * Bluetooth. 0 when muted or when the browser does not say.
+   */
+  get latencyMs(): number {
+    const { ctx } = this;
+    if (!ctx || this.muted || ctx.state !== "running") return 0;
+    const now = performance.now();
+    if (now - this.latencyAt > 1000) {
+      this.latencyAt = now;
+      const s = ctx.outputLatency || ctx.baseLatency || 0;
+      this.latency = Number.isFinite(s) ? Math.max(0, Math.min(250, s * 1000)) : 0;
+    }
+    return this.latency;
   }
 
   setMuted(muted: boolean): void {
@@ -197,6 +243,19 @@ export class GameAudio {
     }
   }
 
+  /**
+   * A True parry: the clang, and over it two clear struck notes that nothing
+   * else in the game makes. They climb a step with every True in a row.
+   */
+  trueStrike(streak: number): void {
+    this.clang(100);
+    const step = TRUE_STEPS[Math.min(TRUE_STEPS.length, Math.max(1, streak)) - 1];
+    const f = 880 * Math.pow(2, step / 12);
+    this.tone(f, 0.02, 0.16, 0.9, "triangle");
+    this.tone(f * 1.5, 0.095, 0.13, 1.2, "triangle");
+    this.tone(f * 3, 0.095, 0.035, 0.7);
+  }
+
   /** A blow that was not answered. */
   thud(): void {
     const { ctx, master } = this;
@@ -244,6 +303,11 @@ export class GameAudio {
     src.connect(band).connect(gain).connect(master);
     src.start(t);
     src.stop(t + 0.2);
+  }
+
+  /** The guard set early: a small wooden knock under the thumb, before the steel arrives. */
+  tick(): void {
+    this.tone(880, 0, 0.09, 0.05, "triangle", 520);
   }
 
   /** Steel dragging along steel: a glancing parry. */
@@ -363,8 +427,8 @@ export class GameAudio {
     type: OscillatorType = "sine",
     glideTo?: number,
   ): void {
-    const { ctx, master } = this;
-    if (!ctx || !master) return;
+    const { ctx, cues } = this;
+    if (!ctx || !cues) return;
     const t = ctx.currentTime + at;
     const o = ctx.createOscillator();
     o.type = type;
@@ -374,7 +438,7 @@ export class GameAudio {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(level, t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-    o.connect(g).connect(master);
+    o.connect(g).connect(cues);
     o.start(t);
     o.stop(t + decay + 0.05);
   }
@@ -388,9 +452,9 @@ export class GameAudio {
     freq: number,
     freqTo?: number,
   ): void {
-    const { ctx, master } = this;
+    const { ctx, cues } = this;
     const src = this.noiseSource();
-    if (!ctx || !master || !src) return;
+    if (!ctx || !cues || !src) return;
     const t = ctx.currentTime + at;
     const f = ctx.createBiquadFilter();
     f.type = type;
@@ -400,7 +464,7 @@ export class GameAudio {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(level, t + dur * 0.25);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f).connect(g).connect(master);
+    src.connect(f).connect(g).connect(cues);
     src.start(t);
     src.stop(t + dur + 0.05);
   }
@@ -471,10 +535,10 @@ export class GameAudio {
    * guardian's own key, `at` seconds from now. Played in the round break
    * before the move, and near the end of the reveal for the first round.
    */
-  motif(move: Move, kind: InterludeKind, at: number): void {
+  motif(move: Move, perRound: number, kind: InterludeKind, at: number): void {
     if (!this.ctx || !this.master) return;
     const root = MOTIF_ROOT[kind];
-    for (const note of motifNotes(move, STRIKES_PER_ROUND)) {
+    for (const note of motifNotes(move, perRound)) {
       const f = root * Math.pow(2, note.semis / 12);
       const t = at + note.at;
       this.tone(f, t, 0.055, 0.32, "triangle");
@@ -488,10 +552,12 @@ export class GameAudio {
     if (!this.ctx || !this.master) return;
     const step = lead / beats;
     for (let i = 1; i <= beats; i++) {
-      const t = i * step;
+      const t = Math.max(0.1, i * step - this.latencyMs / 1000);
       const last = i === beats;
       this.tone(last ? 62 : 54, t - 0.09, last ? 0.2 : 0.14, 0.18, "sine", 38);
       this.tone(last ? 70 : 60, t, last ? 0.28 : 0.18, 0.26, "sine", 40);
+      // A phone speaker cannot play 60 Hz. This knock is the part it can.
+      this.tone(last ? 620 : 420, t, last ? 0.16 : 0.1, 0.09, "triangle", last ? 360 : 260);
     }
   }
 
@@ -501,7 +567,8 @@ export class GameAudio {
   }
 
   /** Deathblow outcome: a ringing gong and a deep cut, or a dull rebound. */
-  deathblow(landed: boolean): void {
+  /** `fells`: it ends the fight, so the guardian goes down after it. */
+  deathblow(landed: boolean, fells = false): void {
     if (!this.ctx || !this.master) return;
     if (landed) {
       this.crack();
@@ -514,6 +581,13 @@ export class GameAudio {
         this.tone(110 * r, 0.02, l, d);
       }
       this.tone(55, 0, 0.3, 1.6, "sine", 36);
+      if (fells) {
+        // A long breath out, and the bell of it settling.
+        this.hiss(0.55, 1.7, 0.07, "lowpass", 1400, 160);
+        this.tone(82.4, 0.6, 0.12, 2.4, "sine", 41.2);
+        this.tone(220, 1.25, 0.05, 2.2);
+        this.tone(330, 1.25, 0.035, 2);
+      }
     } else {
       this.thud();
       this.tone(90, 0.05, 0.12, 0.8, "sawtooth", 60);

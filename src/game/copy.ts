@@ -1,9 +1,10 @@
-import { GAME_NAME, ROUNDS_PER_RUN, STRIKES_PER_ROUND } from "./config";
+import { GAME_NAME, ROUNDS_PER_RUN } from "./config";
+import type { RunShape } from "./shape";
 import { DEATHBLOW_BEATS } from "./stagger";
 
 /**
  * Player-facing copy that quotes the run structure. Everything derives from
- * config, so changing ROUNDS_PER_RUN or STRIKES_PER_ROUND updates every screen.
+ * config and the day's shape, so changing either updates every screen.
  */
 
 const WORDS = [
@@ -17,7 +18,6 @@ export const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.s
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 const rounds = () => plural(ROUNDS_PER_RUN, "round", "rounds");
-const strikes = () => plural(STRIKES_PER_ROUND, "strike", "strikes");
 
 const ORDINALS = ["zeroth", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"] as const;
 
@@ -28,10 +28,21 @@ export const deathblowBeat = (): string => `${ORDINALS[DEATHBLOW_BEATS] ?? `${DE
 export const tagline = (): string =>
   `A daily parry. ${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()}. One tap per strike.`;
 
-/** How-to line 3. */
-export const howToStrikes = (): string =>
-  `${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()} of ${numberWord(STRIKES_PER_ROUND)} ${strikes()}. ` +
-  `One chance each. Beware false starts, and the blade that hangs.`;
+/** What the warm-up leaves unsaid, in three lines. */
+export const rulesInBrief = (shape: RunShape): string[] => [
+  `${capitalize(numberWord(ROUNDS_PER_RUN))} ${rounds()}, ${numberWord(shape.perRound)} ${plural(shape.perRound, "strike", "strikes")} each. One tap per strike.`,
+  "Some blows lie. The edge flashes only when one is real.",
+  shape.finale
+    ? `Parries fill its stagger bar. End past the mark and the Deathblow is yours.`
+    : `Parry well and it staggers. Then strike on the ${deathblowBeat()}.`,
+];
+
+/** For players who learned the first fights: what is different now. */
+export const whatChanged = (shape: RunShape): string[] => [
+  `${capitalize(numberWord(shape.perRound))} strikes a round, and they come faster on each other.`,
+  "The Deathblow is the last thing that happens. End past the mark on its stagger bar to earn it.",
+  "The last round moves that bar the most.",
+];
 
 /** Metadata and Open Graph description. */
 export const pitch = (): string =>

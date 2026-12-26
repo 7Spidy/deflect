@@ -96,7 +96,7 @@ body {
 
 @keyframes feedback-pop {
   0% {
-    opacity: 0;
+    opacity: 0.6;
     transform: scale(1.18);
   }
   100% {
@@ -122,7 +122,8 @@ body {
   }
   .rise-in,
   .fade-in,
-  .feedback-pop {
+  .feedback-pop,
+  .card-scrim::before {
     animation: none;
   }
 }
@@ -192,6 +193,32 @@ body {
   background: transparent;
   color: #a39cae;
   letter-spacing: 0.12em;
+}
+
+/* Keeps the round bar readable over a pale helmet or a crown of candles. */
+.hud-scrim {
+  background: linear-gradient(180deg, rgba(6, 5, 8, 0.88) 0%, rgba(6, 5, 8, 0.7) 66%, rgba(6, 5, 8, 0) 100%);
+}
+
+/* Words over the guardian and the resting blade: dim what is behind them. */
+.card-scrim::before {
+  content: "";
+  position: absolute;
+  inset: -3.5rem 0;
+  z-index: -1;
+  animation: fade-in 0.45s ease-out both;
+  background: linear-gradient(180deg, rgba(6, 5, 8, 0) 0%, rgba(6, 5, 8, 0.8) 26%, rgba(6, 5, 8, 0.8) 74%, rgba(6, 5, 8, 0) 100%);
+}
+
+/* Where the screen is wider than the fight, its edges melt into the dark. */
+@media (min-aspect-ratio: 101/200) {
+  .stage-edges::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(90deg, #060508 0%, rgba(6, 5, 8, 0) 9%, rgba(6, 5, 8, 0) 91%, #060508 100%);
+  }
 }
 
 /* The encounter surface: one thumb, nothing else may react. */

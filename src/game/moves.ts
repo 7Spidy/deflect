@@ -1,3 +1,4 @@
+import { dealt, handOf, nightOf } from "./almanac";
 import type { Boss, Range } from "./bosses";
 import {
   HAS_PHASE_TWO,
@@ -9,6 +10,7 @@ import {
   WARMUP_ROUNDS,
 } from "./config";
 import { seededRng } from "./prng";
+import { hangFor, hasNewRules, HONEST_LIE_CHANCE, readableSwing } from "./rules";
 
 /**
  * What makes one day's fight feel unlike another's.
@@ -32,7 +34,9 @@ export type MoveId =
   | "rush"
   | "heavy"
   | "waver"
-  | "unruly";
+  | "unruly"
+  | "echo"
+  | "grave";
 
 export interface Move {
   id: MoveId;
@@ -42,7 +46,7 @@ export interface Move {
   hint: string;
   /**
    * Control points across the round, 0 = the boss's shortest hold, 1 = its
-   * longest. Interpolated, so any STRIKES_PER_ROUND works.
+   * longest. Interpolated, so any number of strikes works.
    */
   hold: readonly number[];
   /** Same, for swing speed (0 = fastest swing, 1 = slowest). */
@@ -51,13 +55,15 @@ export interface Move {
   jitter: number;
   /** If the round carries a feint or stall, it lands here (0..1 across the round). */
   tell?: { at: number; prefer: "feint" | "stall" };
+  /** The same move told in four strikes, where three points would blur it. */
+  four?: { hint?: string; hold?: readonly number[]; swing?: readonly number[] };
 }
 
 export const MOVES: Readonly<Record<MoveId, Move>> = {
   measured: {
     id: "measured",
     name: "Measured Cuts",
-    hint: "even blows, an even count",
+    hint: "every wait the same",
     hold: [0.5],
     swing: [0.5],
     jitter: 0.08,
@@ -65,7 +71,7 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
   quicken: {
     id: "quicken",
     name: "The Quickening",
-    hint: "each blow sooner than the last",
+    hint: "each wait shorter than the last",
     hold: [0.85, 0.1],
     swing: [0.7, 0.2],
     jitter: 0.08,
@@ -82,7 +88,7 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
   flurry: {
     id: "flurry",
     name: "Flurry",
-    hint: "no breath between blows",
+    hint: "it barely waits before each blow",
     hold: [0.05],
     swing: [0.15],
     jitter: 0.06,
@@ -95,20 +101,30 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
     swing: [0.3, 0.3, 0.6],
     jitter: 0.07,
     tell: { at: 1, prefer: "stall" },
+    four: {
+      hint: "three quick ones, and then it waits",
+      hold: [0.12, 0.12, 0.12, 0.95],
+      swing: [0.3, 0.3, 0.3, 0.6],
+    },
   },
   rush: {
     id: "rush",
     name: "The Rush",
-    hint: "one long breath, then all at once",
+    hint: "one long wait, then two short ones",
     hold: [0.95, 0.08, 0.08],
     swing: [0.6, 0.15, 0.15],
     jitter: 0.07,
     tell: { at: 0, prefer: "feint" },
+    four: {
+      hint: "one long wait, then three short ones",
+      hold: [0.95, 0.08, 0.08, 0.08],
+      swing: [0.6, 0.15, 0.15, 0.15],
+    },
   },
   heavy: {
     id: "heavy",
     name: "Heavy Hand",
-    hint: "slow blows that hang",
+    hint: "long waits and slow blows",
     hold: [0.7, 0.85],
     swing: [0.9],
     jitter: 0.1,
@@ -121,6 +137,11 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
     hold: [0.15, 0.9, 0.2],
     swing: [0.4, 0.7, 0.3],
     jitter: 0.12,
+    four: {
+      hint: "short, long, short, long",
+      hold: [0.15, 0.9, 0.15, 0.9],
+      swing: [0.35, 0.7, 0.35, 0.7],
+    },
   },
   unruly: {
     id: "unruly",
@@ -130,7 +151,32 @@ export const MOVES: Readonly<Record<MoveId, Move>> = {
     swing: [0.5],
     jitter: 0.5,
   },
+  echo: {
+    id: "echo",
+    name: "The Echo",
+    hint: "a pair, a long breath, and the pair again",
+    hold: [0.35, 0.08, 0.95, 0.08],
+    swing: [0.35, 0.25, 0.5, 0.25],
+    jitter: 0.07,
+    tell: { at: 0.67, prefer: "feint" },
+  },
+  grave: {
+    id: "grave",
+    name: "Quick Grave",
+    hint: "three long waits, and then hardly any",
+    hold: [0.75, 0.75, 0.75, 0.05],
+    swing: [0.6, 0.6, 0.6, 0.2],
+    jitter: 0.07,
+    tell: { at: 0.33, prefer: "stall" },
+  },
 };
+
+const IN_FOUR = Object.fromEntries(
+  Object.values(MOVES).map((m) => [m.id, { ...m, ...m.four }]),
+) as Readonly<Record<MoveId, Move>>;
+
+/** A move as it is fought in a round of `perRound` strikes. */
+export const moveFor = (id: MoveId, perRound: number): Move => (perRound >= 4 ? IN_FOUR : MOVES)[id];
 
 export type OmenId = "clear" | "bloodMoon" | "longNight" | "thinVeil" | "steadyHand" | "ashfall";
 
@@ -230,6 +276,10 @@ export interface DayPlan {
   signature: MoveId;
   /** One move per round. */
   moves: MoveId[];
+  /** Plays by the fair-read rules (see rules.ts). */
+  fair: boolean;
+  /** How long every stall hangs tonight, or null when each one rolls its own. */
+  hangMs: number | null;
 }
 
 export interface RoundRanges {
@@ -241,8 +291,16 @@ export interface RoundRanges {
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
+/** A deck of omens: clear nights and Blood Moons twice, everything else once. */
+const OMEN_DECK: readonly OmenId[] = ["clear", "clear", "bloodMoon", "longNight", "thinVeil", "steadyHand", "ashfall", "bloodMoon"];
+
 /** Today's omen. Depends on the date seed only, so every guardian shares it. */
 export function omenFor(seed: string): Omen {
+  const night = nightOf(seed);
+  if (night !== null) {
+    const id = dealt("omen", night, OMEN_DECK, [1, 7]);
+    return OMENS.find((o) => o.id === id) ?? OMENS[0];
+  }
   const total = OMENS.reduce((s, o) => s + o.weight, 0);
   let roll = seededRng(`${seed}|omen`)() * total;
   for (const o of OMENS) {
@@ -258,6 +316,9 @@ function pick<T>(items: readonly T[], roll: number): T {
   return items[Math.min(items.length - 1, Math.floor(roll * items.length))];
 }
 
+/** Moves a night has besides Measured Cuts and the favourite. */
+const OTHER_MOVES = 3;
+
 /**
  * The day's shape: omen, signature move and one move per round. Warm-up
  * rounds are always Measured Cuts. The signature is forced once in each phase
@@ -267,10 +328,17 @@ function pick<T>(items: readonly T[], roll: number): T {
 export function planDay(seed: string, boss: Boss): DayPlan {
   const omen = omenFor(seed);
   const rng = seededRng(`${seed}|${boss.id}|moves`);
+  const fair = hasNewRules(seed);
+  const pools = fair
+    ? { one: [...boss.moves.one, ...(boss.moves.newOne ?? [])], two: [...boss.moves.two, ...(boss.moves.newTwo ?? [])] }
+    : boss.moves;
   // Measured Cuts is the warm-up, too plain to be anyone's favourite.
-  const all = [...new Set([...boss.moves.one, ...boss.moves.two])];
+  const all = [...new Set([...pools.one, ...pools.two])];
   const pool = all.filter((m) => m !== "measured");
-  const signature = pick(pool.length ? pool : all, rng());
+  const rolled = pick(pool.length ? pool : all, rng());
+  // Each guardian comes once a week, and shows every favourite before repeating one.
+  const night = nightOf(seed);
+  const signature = night === null ? rolled : dealt(boss.id, Math.floor(night / 7), pool);
 
   const open = Array.from({ length: ROUNDS_PER_RUN }, (_, r) => r).filter((r) => r >= WARMUP_ROUNDS);
   const forced = new Set<number>();
@@ -284,6 +352,18 @@ export function planDay(seed: string, boss: Boss): DayPlan {
   }
 
   const moves: MoveId[] = [];
+  // From the new rules on nothing runs back to back, the favourite included.
+  if (fair && forced.has(PHASE_TWO_ROUND - 1) && forced.delete(PHASE_TWO_ROUND)) forced.add(PHASE_TWO_ROUND + 1);
+  // A night is fought with the favourite and three others, so each rhythm can be
+  // learned within the fight, and the guardian comes back next week with other ones.
+  let sets: { one: readonly MoveId[]; two: readonly MoveId[] } = pools;
+  if (night !== null) {
+    const late = (m: MoveId) => (pools.two.includes(m) ? 1 : 0) - (pools.one.includes(m) ? 1 : 0);
+    const hand = handOf(boss.id, Math.floor(night / 7), pool, OTHER_MOVES).sort((a, b) => late(a) - late(b));
+    // The ones it keeps for its second phase come last; the middle one is in both.
+    sets = { one: hand.slice(0, -1), two: hand.slice(1) };
+  }
+  const crowded = (r: number) => fair && (moves[r - 1] === signature || forced.has(r + 1));
   for (let r = 0; r < ROUNDS_PER_RUN; r++) {
     const sigRoll = rng();
     const poolRoll = rng();
@@ -291,16 +371,16 @@ export function planDay(seed: string, boss: Boss): DayPlan {
       moves.push("measured");
       continue;
     }
-    if (forced.has(r) || sigRoll < SIGNATURE_CHANCE) {
+    if (forced.has(r) || (sigRoll < SIGNATURE_CHANCE && !crowded(r))) {
       moves.push(signature);
       continue;
     }
-    const phasePool = isPhaseTwo(r) ? boss.moves.two : boss.moves.one;
+    const phasePool = isPhaseTwo(r) ? sets.two : sets.one;
     const prev = moves[r - 1];
     const fresh = phasePool.filter((m) => m !== prev && m !== signature);
     moves.push(pick(fresh.length ? fresh : phasePool, poolRoll));
   }
-  return { omen, signature, moves };
+  return { omen, signature, moves, fair, hangMs: hangFor(seed, boss.id) };
 }
 
 /** The boss's ranges and odds for one round, after the omen and the phase. */
@@ -309,11 +389,17 @@ export function roundRanges(boss: Boss, day: DayPlan, round: number): RoundRange
   const two = isPhaseTwo(round);
   const sw = o.swingScale * (two ? PHASE_TWO_SWING : 1);
   const deceit = o.deceitScale * (two ? PHASE_TWO_DECEIT : 1);
+  const b = day.fair
+    ? boss.now
+    : { holdMs: boss.holdMs, swingMs: boss.swingMs, feint: boss.feintRoundChance, stall: boss.stallRoundChance };
+  const honest = b.feint === 0 && b.stall === 0;
+  const base = day.fair && honest && o.id === "thinVeil" ? HONEST_LIE_CHANCE : 0;
+  const swing: Range = [Math.round(b.swingMs[0] * sw), Math.round(b.swingMs[1] * sw)];
   return {
-    hold: [Math.round(boss.holdMs[0] * o.holdScale), Math.round(boss.holdMs[1] * o.holdScale)],
-    swing: [Math.round(boss.swingMs[0] * sw), Math.round(boss.swingMs[1] * sw)],
-    feintChance: clamp01(boss.feintRoundChance * deceit),
-    stallChance: clamp01(boss.stallRoundChance * deceit),
+    hold: [Math.round(b.holdMs[0] * o.holdScale), Math.round(b.holdMs[1] * o.holdScale)],
+    swing: day.fair ? readableSwing(swing[0], swing[1]) : swing,
+    feintChance: clamp01(Math.max(b.feint, base) * deceit),
+    stallChance: clamp01(Math.max(b.stall, base) * deceit),
   };
 }
 

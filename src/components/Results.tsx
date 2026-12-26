@@ -1,37 +1,49 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { readRun } from "@/game/advice";
 import type { Boss } from "@/game/bosses";
-import { MISS_WINDOW_MS, PERFECT_WINDOW_MS } from "@/game/config";
-import { dailySeed, msUntilNextLocalDay, toDateString } from "@/game/daily";
-import { MOVES, planDay } from "@/game/moves";
+import { MISS_WINDOW_MS } from "@/game/config";
+import { addDays, bossForDate, dailySeed, msUntilNextLocalDay, toDateString } from "@/game/daily";
+import { moveFor, planDay } from "@/game/moves";
 import {
-  bestWorst,
-  biasOf,
-  biasSentence,
   GRADE_TITLES,
   gradeFor,
   offsetPhrase,
   runScore,
   tierLine,
+  TRUE_WINDOW_MS,
   type StrikeResult,
 } from "@/game/scoring";
 import { scoreColor } from "@/game/shareImage";
-import { staggerPeak, type DeathblowResult } from "@/game/stagger";
+import { shapeFor } from "@/game/shape";
+import { STAGGER_MARK, staggerPeak, staggerTrack, type DeathblowResult } from "@/game/stagger";
+import { liveStreak, type Stats } from "@/game/stats";
 import ShareActions from "./ShareActions";
 import { Footer, Logo } from "./ui";
 
 export interface ResultsProps {
   mode: "daily" | "practice";
   boss: Boss;
+  /** The seed this run was fought on. */
+  seed: string;
+  /** Lifetime records, or null when this run does not count towards them. */
+  stats: Stats | null;
   puzzle: number;
   /** The date this run belongs to (daily only). */
   date: string;
   results: StrikeResult[];
   deathblow: DeathblowResult | null;
+  /** Which timing each strike was finally fought on. */
+  attempts: number[];
   hasDailyResult: boolean;
+  /** Fight this guardian again. */
   onPractice: () => void;
+  /** Fight some other one. */
+  onPracticeOther: () => void;
   onShowDaily: () => void;
+  /** Tonight's own fight is still to be fought (or finished): go to it. */
+  onTonight: () => void;
   onStats: () => void;
 }
 
@@ -66,9 +78,9 @@ function Timeline({ results }: { results: StrikeResult[] }) {
         .join(" ")}`}
     >
       <rect
-        x={mid - PERFECT_WINDOW_MS * scale}
+        x={mid - TRUE_WINDOW_MS * scale}
         y={10}
-        width={PERFECT_WINDOW_MS * 2 * scale}
+        width={TRUE_WINDOW_MS * 2 * scale}
         height={axisY - 10}
         fill="rgba(212,175,55,0.2)"
       />
@@ -87,7 +99,7 @@ function Timeline({ results }: { results: StrikeResult[] }) {
             x={mid + t * scale}
             y={axisY + 42}
             textAnchor={t === -300 ? "start" : t === 300 ? "end" : "middle"}
-            fontSize="30"
+            fontSize="35"
             fill="#a39cae"
             fontFamily="var(--font-garamond), serif"
           >
@@ -136,6 +148,8 @@ function Countdown({ date }: { date: string }) {
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, []);
+  const next = bossForDate(addDays(date, 1));
+  const { omen } = planDay(dailySeed(addDays(date, 1)), next);
   if (!now) return <p className="text-lg text-ash">&nbsp;</p>;
   if (toDateString(now) !== date) {
     return (
@@ -145,23 +159,28 @@ function Countdown({ date }: { date: string }) {
     );
   }
   return (
-    <p className="text-lg text-ash">
-      Next foe in{" "}
-      <span className="font-display text-xl text-bone tabular-nums">
-        {formatCountdown(msUntilNextLocalDay(now))}
-      </span>
+    <p className="text-lg leading-snug text-ash">
+      Next: <span className="text-bone">{next.name}</span> in{" "}
+      <span className="font-display text-xl text-bone tabular-nums">{formatCountdown(msUntilNextLocalDay(now))}</span>
+      <br />
+      {omen.name}. <span className="italic">{omen.line}</span>
     </p>
   );
 }
 
 export default function Results(props: ResultsProps) {
-  const { mode, boss, puzzle, results, date } = props;
+  const { mode, boss, seed, stats, puzzle, results, date } = props;
   const score = runScore(results);
   const grade = gradeFor(score);
-  const bias = biasOf(results);
-  const extremes = bestWorst(results);
-  const day = mode === "daily" ? planDay(dailySeed(date), boss) : null;
+  const shape = shapeFor(seed);
   const blow = props.deathblow;
+  const reading = readRun(results, seed, boss, props.attempts, blow);
+  const day = mode === "daily" ? planDay(seed, boss) : null;
+  const streak = mode === "daily" && stats ? liveStreak(stats, date) : 0;
+  const best = mode === "daily" && stats ? stats.bestScore : null;
+  // Counted already, so this run is `last` and the time before is `before`.
+  const lastTime = mode === "daily" && stats?.lastCompleted === date ? (stats.foes[boss.id]?.before ?? null) : null;
+  const newBest = stats?.freshBest === true && best === score;
   const blowMs = blow?.offset === null || blow?.offset === undefined ? null : Math.round(Math.abs(blow.offset));
 
   return (
@@ -173,7 +192,7 @@ export default function Results(props: ResultsProps) {
         </p>
         {day && (
           <p className="-mt-3 text-lg text-ash italic">
-            {day.omen.name}, favouring {MOVES[day.signature].name}
+            {day.omen.name}, favouring {moveFor(day.signature, shape.perRound).name}
           </p>
         )}
 
@@ -192,52 +211,88 @@ export default function Results(props: ResultsProps) {
               ? `⚔ Deathblow landed${blow.slipped ? " (one slip)" : ""}${blowMs === null ? "" : `, ${blowMs === 0 ? "dead on" : `${blowMs} ms ${(blow.offset ?? 0) < 0 ? "early" : "late"}`}`}`
               : blow
                 ? `Staggered it, but the Deathblow ${blowMs === null ? "never came" : "missed"}`
-                : `Never staggered (meter peaked at ${staggerPeak(results)})`}
+                : shape.finale
+                  ? `It kept its feet: stagger ${staggerTrack(results, shape).value}, ${STAGGER_MARK} needed`
+                  : `Never staggered (meter peaked at ${staggerPeak(results, shape)})`}
           </p>
         </section>
 
+        {reading && <p className="px-2 text-xl leading-snug text-balance text-bone">{reading.advice}</p>}
+
+        {streak > 0 && (
+          <section aria-label="Records" className="flex flex-wrap justify-center divide-x divide-gold/30 border-y border-gold/25 py-2 text-lg text-ash">
+            <p className="px-4">
+              Streak <span className="font-display text-xl text-gold-bright tabular-nums">{streak}</span>
+            </p>
+            {best !== null && (
+              <p className="px-4">
+                {newBest ? <span className="text-gold-bright">New best</span> : "Best"}{" "}
+                <span className="font-display text-xl text-bone tabular-nums">{best}</span>
+              </p>
+            )}
+            {lastTime !== null && (
+              <p className="px-4">
+                Last time <span className="font-display text-xl text-bone tabular-nums">{lastTime}</span>
+              </p>
+            )}
+          </section>
+        )}
+
+        {mode === "daily" && (
+          <ShareActions
+            puzzle={puzzle}
+            bossName={boss.name}
+            results={results}
+            perRound={shape.perRound}
+            omen={day?.omen.name}
+            deathblow={blow}
+          />
+        )}
+
+        {mode === "daily" && <Countdown date={date} />}
+
         <section aria-label="Timing" className="w-full">
           <Timeline results={results} />
-          <p className="mt-1 text-xl text-bone italic">{biasSentence(bias)}</p>
         </section>
 
         <section aria-label="Summary" className="flex flex-col gap-0.5 text-lg text-ash">
           <p className="text-bone tabular-nums">{tierLine(results)}</p>
-          {extremes && (
+          {reading && reading.best.avg > reading.worst.avg && (
             <>
               <p>
-                Best: strike {extremes.best.index + 1},{" "}
-                <span className="text-bone">{offsetPhrase(extremes.best.result)}</span>
+                Best round: {reading.best.round}, {reading.best.move},{" "}
+                <span className="text-bone tabular-nums">{reading.best.avg}</span>
               </p>
               <p>
-                Worst: strike {extremes.worst.index + 1},{" "}
-                <span className="text-bone">{offsetPhrase(extremes.worst.result)}</span>
+                Worst round: {reading.worst.round}, {reading.worst.move},{" "}
+                <span className="text-bone tabular-nums">{reading.worst.avg}</span>
               </p>
             </>
           )}
         </section>
 
-        <div className="flex flex-col items-center gap-3">
-          {mode === "daily" && <ShareActions
-              puzzle={puzzle}
-              bossName={boss.name}
-              results={results}
-              omen={day?.omen.name}
-              deathblow={blow}
-            />}
-          <div className="flex flex-wrap justify-center gap-3">
-            <button type="button" className={mode === "practice" ? "btn btn-primary" : "btn"} onClick={props.onPractice}>
-              {mode === "practice" ? "Practice again" : "Practice"}
+        <div className="flex flex-wrap justify-center gap-3">
+          {mode === "practice" && !props.hasDailyResult && (
+            <button type="button" className="btn btn-primary" onClick={props.onTonight}>
+              Tonight&apos;s fight
             </button>
-            {mode === "practice" && props.hasDailyResult && (
-              <button type="button" className="btn" onClick={props.onShowDaily}>
-                Today&apos;s result
-              </button>
-            )}
-            <button type="button" className="btn" onClick={props.onStats}>
-              Records
+          )}
+          <button type="button" className={mode === "practice" && props.hasDailyResult ? "btn btn-primary" : "btn"} onClick={props.onPractice}>
+            {mode === "practice" ? "Practice again" : "Practice"}
+          </button>
+          {mode === "practice" && (
+            <button type="button" className="btn" onClick={props.onPracticeOther}>
+              Another foe
             </button>
-          </div>
+          )}
+          {mode === "practice" && props.hasDailyResult && (
+            <button type="button" className="btn" onClick={props.onShowDaily}>
+              Today&apos;s result
+            </button>
+          )}
+          <button type="button" className="btn" onClick={props.onStats}>
+            Records
+          </button>
         </div>
 
         <details className="w-full max-w-sm text-left">
@@ -262,11 +317,7 @@ export default function Results(props: ResultsProps) {
           </ol>
         </details>
 
-        {mode === "daily" ? (
-          <Countdown date={date} />
-        ) : (
-          <p className="text-lg text-ash">Practice never touches your records or streak.</p>
-        )}
+        {mode === "practice" && <p className="text-lg text-ash">Practice never touches your records or streak.</p>}
       </div>
       <Footer />
     </main>

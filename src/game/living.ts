@@ -414,14 +414,21 @@ export const QUALITY_STEPS: readonly QualityStep[] = [
 
 /**
  * Steps quality down when frames run long. Rolling average of rAF deltas; if
- * it stays above 20 ms for a full second, drop one step. Never steps back up
- * in the same session.
+ * it stays above 20 ms for a full second, drop one step. A phone does not step
+ * back up when it feels better, only when all the steps together bought nothing:
+ * then the frames were never slow, the screen is (a phone saving power shows 30
+ * a second whatever is drawn), and it gets the whole picture back for good.
  */
 export class AdaptiveQuality {
   private window: number[] = [];
   private overSince: number | null = null;
   private idx = 0;
+  /** The average that first called for less. */
+  private before = 0;
+  private bottomAt: number | null = null;
+  private settled = false;
 
+  static readonly SETTLE_MS = 6000;
   static readonly THRESHOLD_MS = 20;
   static readonly SUSTAIN_MS = 1000;
   static readonly WINDOW = 30;
@@ -445,6 +452,15 @@ export class AdaptiveQuality {
     if (this.window.length > AdaptiveQuality.WINDOW) this.window.shift();
     if (this.window.length < 10) return false;
     const avg = this.window.reduce((a, b) => a + b, 0) / this.window.length;
+    if (this.settled) return false;
+    if (this.bottomAt !== null) {
+      // Long enough for every saving to be in place, pixels included.
+      if (now - this.bottomAt < AdaptiveQuality.SETTLE_MS) return false;
+      this.settled = true;
+      if (avg < this.before * 0.9) return false;
+      this.idx = 0;
+      return true;
+    }
     if (avg <= AdaptiveQuality.THRESHOLD_MS) {
       this.overSince = null;
       return false;
@@ -454,7 +470,9 @@ export class AdaptiveQuality {
     this.overSince = null;
     this.window.length = 0;
     if (this.idx < QUALITY_STEPS.length - 1) {
+      if (this.idx === 0) this.before = avg;
       this.idx += 1;
+      if (this.idx === QUALITY_STEPS.length - 1) this.bottomAt = now;
       return true;
     }
     return false;
@@ -464,6 +482,9 @@ export class AdaptiveQuality {
 /* ------------------------------------------------------------------ */
 /* Browser side: image loading and the portrait renderer               */
 /* ------------------------------------------------------------------ */
+
+/** How long a blow keeps the whole portrait redrawn every frame. */
+const REACT_MS = 320;
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
 
@@ -581,6 +602,8 @@ export class LivingPortrait {
   private off: HTMLCanvasElement | null = null;
   private offCtx: CanvasRenderingContext2D | null = null;
   private grainPattern: CanvasPattern | null = null;
+  /** Which half of the body the next calm frame redraws. */
+  private lower = false;
 
   private quality = new AdaptiveQuality();
   private blinks: BlinkClock;
@@ -752,6 +775,9 @@ export class LivingPortrait {
     const ow = Math.max(2, Math.round(rect.w * ratio));
     const oh = Math.max(2, Math.round(rect.h * ratio));
     let off = this.off;
+    // It breathes over seconds, so a calm frame redraws only half the body, top and
+    // bottom in turn. When it reacts to a blow every frame gets all of it.
+    let whole = this.kickKind !== "strikeStart" && now - this.kickAt < REACT_MS;
     if (!off || off.width !== ow || off.height !== oh) {
       off = document.createElement("canvas");
       off.width = ow;
@@ -759,14 +785,25 @@ export class LivingPortrait {
       this.off = off;
       this.offCtx = off.getContext("2d");
       this.grainPattern = null;
+      whole = true;
     }
     const og = this.offCtx;
     if (!og) return;
     og.globalCompositeOperation = "source-over";
     og.globalAlpha = 1;
     og.fillStyle = "#000";
-    og.fillRect(0, 0, ow, oh);
     og.imageSmoothingEnabled = true;
+    // Rows this frame owns. Every slice that lands in them is drawn, wherever the
+    // body has moved to: a slump carries the middle a long way down.
+    const mid = Math.round(oh / 2);
+    const top = whole || !this.lower ? 0 : mid;
+    const bottom = whole || this.lower ? oh : mid;
+    this.lower = !this.lower;
+    og.save();
+    og.beginPath();
+    og.rect(0, top, ow, bottom - top);
+    og.clip();
+    og.fillRect(0, top, ow, bottom - top);
 
     // Halves: one pass normally, two when the portrait is split (Twins).
     const split = this.motion.split;
@@ -789,8 +826,9 @@ export class LivingPortrait {
         const dx = dxAt((v0 + v1) / 2, now, st) + b.dx;
         const destX = (0.5 + (u0 - 0.5) * b.scale + dx) * ow;
         const destY = (1 - (1 - v0) * b.scale + b.dy) * oh;
-        const destW = (u1 - u0) * b.scale * ow + (split !== undefined ? 1 : 0);
         const destH = (v1 - v0) * b.scale * oh + 1;
+        if (destY >= bottom || destY + destH <= top) continue;
+        const destW = (u1 - u0) * b.scale * ow + (split !== undefined ? 1 : 0);
         og.drawImage(art, sx, sy, sw, sh, destX, destY, destW, destH);
       }
     }
@@ -811,6 +849,7 @@ export class LivingPortrait {
       og.fillRect(0, 0, ow + 256, oh + 256);
       og.restore();
     }
+    og.restore();
 
     // Candle-flicker feel: 0.93..1.0 on a 6 s sine plus a little noise.
     const flick =
